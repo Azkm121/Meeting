@@ -52,6 +52,8 @@ void MemberModule::registerRoutes(Router *router)
         entry.status = approved ? "approved" : "rejected";
         if (approved) {
             m_db->upsertMember(meetingId, userId, entry.nickname, "member", "online");
+        } else {
+            m_db->upsertMember(meetingId, userId, entry.nickname, "member", "rejected");
         }
         response.body = ApiResponse::success(waitingRoomEntryToJson(entry));
         return response;

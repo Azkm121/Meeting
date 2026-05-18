@@ -124,7 +124,13 @@ HttpResponse MeetingModule::joinMeeting(const HttpRequest &request)
     }
     User user;
     m_db->findUserById(request.userId, &user);
-    if (meeting.waitingRoomEnabled && request.userId != meeting.hostId) {
+    MeetingMember existing;
+    bool exists = m_db->findMember(meeting.id, request.userId, &existing);
+    if (exists && existing.status == "rejected") {
+        response.body = ApiResponse::error(30006, "join request rejected by host");
+        return response;
+    }
+    if (meeting.waitingRoomEnabled && request.userId != meeting.hostId && (!exists || existing.status == "waiting")) {
         m_db->addWaitingRoomEntry(meeting.id, request.userId, user.nickname);
         std::string waitingData = json::object({
             {"join_status", json::quote("waiting")},
@@ -134,8 +140,6 @@ HttpResponse MeetingModule::joinMeeting(const HttpRequest &request)
         response.body = ApiResponse::success(waitingData);
         return response;
     }
-    MeetingMember existing;
-    bool exists = m_db->findMember(meeting.id, request.userId, &existing);
     std::string role = request.userId == meeting.hostId ? "host" : "member";
     MeetingMember self = exists ? existing : m_db->upsertMember(meeting.id, request.userId, user.nickname, role, "online");
     self.status = "online";
@@ -217,4 +221,3 @@ HttpResponse MeetingModule::lockMeeting(const HttpRequest &request, long long me
     response.body = ApiResponse::success();
     return response;
 }
-

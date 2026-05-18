@@ -11,6 +11,7 @@ class QLineEdit;
 class QCheckBox;
 class QListWidget;
 class QLabel;
+class QTimer;
 
 class MainWindow : public QMainWindow
 {
@@ -32,6 +33,7 @@ private slots:
     void onMeetingCreated(const ApiError &error, const MeetingDetail &meeting);
     void onMeetingJoined(const ApiError &error, const JoinMeetingResult &result);
     void onHistoryLoaded(const ApiError &error, const QList<MeetingSummary> &meetings);
+    void pollWaitingRoomApproval();
     void onLogout();
 
 private:
@@ -45,6 +47,9 @@ private:
     QLineEdit *m_joinNoEdit;
     QLineEdit *m_joinPasswordEdit;
     QListWidget *m_historyList;
+    QTimer *m_waitingApprovalTimer;
+    QString m_waitingMeetingNo;
+    QString m_waitingMeetingPassword;
 };
 
 #endif
