@@ -1,0 +1,537 @@
+#include "meetingwindow.h"
+
+#include <QByteArray>
+#include <QCameraViewfinder>
+#include <QCloseEvent>
+#include <QFileDialog>
+#include <QHBoxLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSplitter>
+#include <QStringList>
+#include <QTabWidget>
+#include <QTextEdit>
+#include <QTimer>
+#include <QVBoxLayout>
+#include "chatservice.h"
+#include "clientmonitorservice.h"
+#include "fileservice.h"
+#include "mediaclient.h"
+#include "memberservice.h"
+#include "meetingservice.h"
+#include "minutesservice.h"
+#include "signalingclient.h"
+#include "usersession.h"
+#include "voteservice.h"
+
+namespace {
+QString zh(const char *hex)
+{
+    return QString::fromUtf8(QByteArray::fromHex(hex));
+}
+}
+
+MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
+                             UserSession *session,
+                             MeetingService *meetingService,
+                             MemberService *memberService,
+                             ChatService *chatService,
+                             FileService *fileService,
+                             VoteService *voteService,
+                             MinutesService *minutesService,
+                             ClientMonitorService *monitorService,
+                             SignalingClient *signalingClient,
+                             MediaClient *mediaClient,
+                             QWidget *parent)
+    : QMainWindow(parent),
+      m_joinResult(joinResult),
+      m_session(session),
+      m_meetingService(meetingService),
+      m_memberService(memberService),
+      m_chatService(chatService),
+      m_fileService(fileService),
+      m_voteService(voteService),
+      m_minutesService(minutesService),
+      m_monitorService(monitorService),
+      m_signalingClient(signalingClient),
+      m_mediaClient(mediaClient),
+      m_videoViewfinder(0),
+      m_monitorTimer(0)
+{
+    setWindowTitle(QStringLiteral("VisionCloud Meet - Meeting"));
+    resize(1100, 720);
+
+    QWidget *central = new QWidget(this);
+    QVBoxLayout *root = new QVBoxLayout(central);
+
+    m_titleLabel = new QLabel(QStringLiteral("%1  %2%3")
+                                  .arg(m_joinResult.meeting.summary.title,
+                                       zh("e4bc9ae8aeaee58fb7efbc9a"),
+                                       m_joinResult.meeting.summary.meetingNo),
+                              this);
+    root->addWidget(m_titleLabel);
+
+    QSplitter *splitter = new QSplitter(this);
+    QWidget *left = new QWidget(this);
+    QVBoxLayout *leftLayout = new QVBoxLayout(left);
+
+    m_videoViewfinder = new QCameraViewfinder(this);
+    m_videoViewfinder->setMinimumSize(600, 360);
+    m_videoViewfinder->setStyleSheet(QStringLiteral("background:#20242a;border-radius:4px;"));
+    leftLayout->addWidget(m_videoViewfinder);
+
+    m_mediaStatusLabel = new QLabel(zh("e5aa92e4bd93e78ab6e68081efbc9ae5889de5a78be58c96e4b8ad"), this);
+    leftLayout->addWidget(m_mediaStatusLabel);
+
+    QHBoxLayout *controls = new QHBoxLayout;
+    QPushButton *audioButton = new QPushButton(zh("e9baa6e5858be9a38e"), this);
+    QPushButton *videoButton = new QPushButton(zh("e69184e5838fe5a4b4"), this);
+    QPushButton *muteAllButton = new QPushButton(zh("e585a8e59198e99d99e99fb3"), this);
+    QPushButton *lockButton = new QPushButton(zh("e99481e5ae9ae4bc9ae8aeae"), this);
+    QPushButton *endButton = new QPushButton(zh("e7bb93e69d9fe4bc9ae8aeae"), this);
+    controls->addWidget(audioButton);
+    controls->addWidget(videoButton);
+    controls->addWidget(muteAllButton);
+    controls->addWidget(lockButton);
+    controls->addStretch();
+    controls->addWidget(endButton);
+    leftLayout->addLayout(controls);
+
+    QTabWidget *tabs = new QTabWidget(this);
+    QWidget *memberTab = new QWidget(this);
+    QVBoxLayout *memberLayout = new QVBoxLayout(memberTab);
+    m_memberList = new QListWidget(this);
+    QPushButton *refreshMembersButton = new QPushButton(zh("e588b7e696b0e68890e59198"), this);
+    memberLayout->addWidget(m_memberList);
+    memberLayout->addWidget(refreshMembersButton);
+    tabs->addTab(memberTab, zh("e68890e59198"));
+
+    QWidget *chatTab = new QWidget(this);
+    QVBoxLayout *chatLayout = new QVBoxLayout(chatTab);
+    m_chatView = new QTextEdit(this);
+    m_chatView->setReadOnly(true);
+    m_chatEdit = new QLineEdit(this);
+    QPushButton *sendButton = new QPushButton(zh("e58f91e98081"), this);
+    QHBoxLayout *chatInput = new QHBoxLayout;
+    chatInput->addWidget(m_chatEdit);
+    chatInput->addWidget(sendButton);
+    chatLayout->addWidget(m_chatView);
+    chatLayout->addLayout(chatInput);
+    tabs->addTab(chatTab, zh("e8818ae5a4a9"));
+
+    QWidget *minutesTab = new QWidget(this);
+    QVBoxLayout *minutesLayout = new QVBoxLayout(minutesTab);
+    m_minutesEdit = new QTextEdit(this);
+    m_conclusionEdit = new QTextEdit(this);
+    QPushButton *saveMinutesButton = new QPushButton(zh("e4bf9de5ad98e7baaae8a681"), this);
+    minutesLayout->addWidget(new QLabel(zh("e4bc9ae8aeaee69198e8a681"), this));
+    minutesLayout->addWidget(m_minutesEdit);
+    minutesLayout->addWidget(new QLabel(zh("e4bc9ae8aeaee7bb93e8aeba"), this));
+    minutesLayout->addWidget(m_conclusionEdit);
+    minutesLayout->addWidget(saveMinutesButton);
+    tabs->addTab(minutesTab, zh("e7baaae8a681"));
+
+    QWidget *moreTab = new QWidget(this);
+    QVBoxLayout *moreLayout = new QVBoxLayout(moreTab);
+
+    moreLayout->addWidget(new QLabel(zh("e69687e4bbb6"), this));
+    m_fileList = new QListWidget(this);
+    QHBoxLayout *fileButtons = new QHBoxLayout;
+    QPushButton *refreshFilesButton = new QPushButton(zh("e588b7e696b0"), this);
+    QPushButton *uploadFileButton = new QPushButton(zh("e4b88ae4bca0e69687e4bbb6"), this);
+    fileButtons->addWidget(refreshFilesButton);
+    fileButtons->addWidget(uploadFileButton);
+    moreLayout->addWidget(m_fileList);
+    moreLayout->addLayout(fileButtons);
+
+    moreLayout->addWidget(new QLabel(zh("e68a95e7a5a8"), this));
+    m_voteList = new QListWidget(this);
+    m_voteTitleEdit = new QLineEdit(this);
+    m_voteTitleEdit->setPlaceholderText(zh("e68a95e7a5a8e6a087e9a298"));
+    m_voteOptionsEdit = new QLineEdit(this);
+    m_voteOptionsEdit->setPlaceholderText(zh("e98089e9a1b9efbc8ce794a8e58886e58fb7e58886e99a94"));
+    QHBoxLayout *voteButtons = new QHBoxLayout;
+    QPushButton *refreshVotesButton = new QPushButton(zh("e588b7e696b0"), this);
+    QPushButton *createVoteButton = new QPushButton(zh("e5889be5bbbae68a95e7a5a8"), this);
+    QPushButton *submitVoteButton = new QPushButton(zh("e68f90e4baa4e7acace4b880e9a1b9"), this);
+    voteButtons->addWidget(refreshVotesButton);
+    voteButtons->addWidget(createVoteButton);
+    voteButtons->addWidget(submitVoteButton);
+    moreLayout->addWidget(m_voteList);
+    moreLayout->addWidget(m_voteTitleEdit);
+    moreLayout->addWidget(m_voteOptionsEdit);
+    moreLayout->addLayout(voteButtons);
+
+    moreLayout->addWidget(new QLabel(zh("e5be85e58a9e"), this));
+    m_todoList = new QListWidget(this);
+    m_todoTitleEdit = new QLineEdit(this);
+    m_todoTitleEdit->setPlaceholderText(zh("e5be85e58a9ee58685e5aeb9"));
+    QHBoxLayout *todoButtons = new QHBoxLayout;
+    QPushButton *refreshTodosButton = new QPushButton(zh("e588b7e696b0"), this);
+    QPushButton *createTodoButton = new QPushButton(zh("e5889be5bbbae5be85e58a9e"), this);
+    todoButtons->addWidget(refreshTodosButton);
+    todoButtons->addWidget(createTodoButton);
+    moreLayout->addWidget(m_todoList);
+    moreLayout->addWidget(m_todoTitleEdit);
+    moreLayout->addLayout(todoButtons);
+    tabs->addTab(moreTab, zh("e58d8fe4bd9c"));
+
+    splitter->addWidget(left);
+    splitter->addWidget(tabs);
+    splitter->setStretchFactor(0, 3);
+    splitter->setStretchFactor(1, 1);
+    root->addWidget(splitter);
+    setCentralWidget(central);
+
+    muteAllButton->setEnabled(isHostLike());
+    lockButton->setEnabled(isHostLike());
+    endButton->setEnabled(isHostLike());
+
+    connect(refreshMembersButton, SIGNAL(clicked()), this, SLOT(refreshMembers()));
+    connect(sendButton, SIGNAL(clicked()), this, SLOT(sendChat()));
+    connect(m_chatEdit, SIGNAL(returnPressed()), this, SLOT(sendChat()));
+    connect(audioButton, SIGNAL(clicked()), this, SLOT(toggleAudio()));
+    connect(videoButton, SIGNAL(clicked()), this, SLOT(toggleVideo()));
+    connect(muteAllButton, SIGNAL(clicked()), this, SLOT(muteAll()));
+    connect(lockButton, SIGNAL(clicked()), this, SLOT(lockMeeting()));
+    connect(endButton, SIGNAL(clicked()), this, SLOT(endMeeting()));
+    connect(saveMinutesButton, SIGNAL(clicked()), this, SLOT(saveMinutes()));
+    connect(refreshFilesButton, SIGNAL(clicked()), this, SLOT(refreshFiles()));
+    connect(uploadFileButton, SIGNAL(clicked()), this, SLOT(uploadFile()));
+    connect(refreshVotesButton, SIGNAL(clicked()), this, SLOT(refreshVotes()));
+    connect(createVoteButton, SIGNAL(clicked()), this, SLOT(createVote()));
+    connect(submitVoteButton, SIGNAL(clicked()), this, SLOT(submitFirstVoteOption()));
+    connect(refreshTodosButton, SIGNAL(clicked()), this, SLOT(refreshTodos()));
+    connect(createTodoButton, SIGNAL(clicked()), this, SLOT(createTodo()));
+
+    connect(m_memberService, SIGNAL(membersLoaded(ApiError,QList<MeetingMember>)),
+            this, SLOT(onMembersLoaded(ApiError,QList<MeetingMember>)));
+    connect(m_chatService, SIGNAL(messagesLoaded(ApiError,QList<ChatMessage>)),
+            this, SLOT(onMessagesLoaded(ApiError,QList<ChatMessage>)));
+    connect(m_chatService, SIGNAL(messageSent(ApiError,ChatMessage)),
+            this, SLOT(onMessageSent(ApiError,ChatMessage)));
+    connect(m_signalingClient, SIGNAL(eventReceived(QString,QJsonObject)),
+            this, SLOT(onSignalEvent(QString,QJsonObject)));
+    connect(m_mediaClient, SIGNAL(statusMessage(QString)),
+            this, SLOT(onMediaStatus(QString)));
+    connect(m_fileService, SIGNAL(filesLoaded(ApiError,QList<MeetingFile>)),
+            this, SLOT(onFilesLoaded(ApiError,QList<MeetingFile>)));
+    connect(m_fileService, SIGNAL(fileUploaded(ApiError,MeetingFile)),
+            this, SLOT(onFileUploaded(ApiError,MeetingFile)));
+    connect(m_voteService, SIGNAL(rawJsonLoaded(ApiError,QJsonObject)),
+            this, SLOT(onVoteRawJson(ApiError,QJsonObject)));
+    connect(m_minutesService, SIGNAL(rawJsonLoaded(ApiError,QJsonObject)),
+            this, SLOT(onMinutesRawJson(ApiError,QJsonObject)));
+
+    m_mediaClient->setVideoViewfinder(m_videoViewfinder);
+    m_signalingClient->connectToServer(m_joinResult.signalingServer, m_session->accessToken());
+    connect(m_signalingClient, &SignalingClient::connected, this, [this]() {
+        m_signalingClient->joinMeeting(m_joinResult.meeting.summary.id);
+        appendChatLine(zh("5be7b3bbe7bb9f5d20e4bfa1e4bba4e9809ae98193e5b7b2e8bf9ee68ea5"));
+    });
+
+    m_mediaClient->connectToMediaServer(m_joinResult.mediaServer,
+                                        m_joinResult.meeting.summary.id,
+                                        m_session->user().id);
+
+    m_chatService->listMessages(m_joinResult.meeting.summary.id);
+    refreshMembers();
+    refreshFiles();
+    refreshVotes();
+    refreshTodos();
+
+    m_monitorTimer = new QTimer(this);
+    m_monitorTimer->setInterval(20000);
+    connect(m_monitorTimer, SIGNAL(timeout()), this, SLOT(sendHeartbeatAndQuality()));
+    m_monitorTimer->start();
+}
+
+void MeetingWindow::closeEvent(QCloseEvent *event)
+{
+    if (m_monitorTimer) {
+        m_monitorTimer->stop();
+    }
+    m_signalingClient->leaveMeeting(m_joinResult.meeting.summary.id);
+    m_signalingClient->disconnectFromServer();
+    m_mediaClient->disconnectFromMediaServer();
+    m_meetingService->leaveMeeting(m_joinResult.meeting.summary.id);
+    QMainWindow::closeEvent(event);
+}
+
+void MeetingWindow::refreshMembers()
+{
+    m_memberService->listMembers(m_joinResult.meeting.summary.id);
+}
+
+void MeetingWindow::onMembersLoaded(const ApiError &error, const QList<MeetingMember> &members)
+{
+    m_memberList->clear();
+    if (!error.ok()) {
+        m_memberList->addItem(zh("e68890e59198e58aa0e8bdbde5a4b1e8b4a5efbc9a2531").arg(error.message));
+        return;
+    }
+    for (int i = 0; i < members.size(); ++i) {
+        const MeetingMember member = members.at(i);
+        m_memberList->addItem(zh("2531205b25325d20e9baa6e5858be9a38eefbc9a253320e69184e5838fe5a4b4efbc9a2534")
+                                  .arg(member.nickname,
+                                       member.role,
+                                       member.audioMuted ? zh("e585b3") : zh("e5bc80"),
+                                       member.videoMuted ? zh("e585b3") : zh("e5bc80")));
+    }
+}
+
+void MeetingWindow::onMessagesLoaded(const ApiError &error, const QList<ChatMessage> &messages)
+{
+    if (!error.ok()) {
+        appendChatLine(zh("5be7b3bbe7bb9f5d20e8818ae5a4a9e8aeb0e5bd95e58aa0e8bdbde5a4b1e8b4a5efbc9a2531").arg(error.message));
+        return;
+    }
+    for (int i = 0; i < messages.size(); ++i) {
+        const ChatMessage message = messages.at(i);
+        appendChatLine(QStringLiteral("%1: %2").arg(message.senderName, message.content));
+    }
+}
+
+void MeetingWindow::onMessageSent(const ApiError &error, const ChatMessage &message)
+{
+    if (!error.ok()) {
+        appendChatLine(zh("5be7b3bbe7bb9f5d20e6b688e681afe58f91e98081e5a4b1e8b4a5efbc9a2531").arg(error.message));
+        return;
+    }
+    appendChatLine(QStringLiteral("%1: %2").arg(message.senderName, message.content));
+}
+
+void MeetingWindow::sendChat()
+{
+    const QString content = m_chatEdit->text().trimmed();
+    if (content.isEmpty()) {
+        return;
+    }
+    m_chatEdit->clear();
+    m_chatService->sendTextMessage(m_joinResult.meeting.summary.id, content);
+}
+
+void MeetingWindow::toggleAudio()
+{
+    m_mediaClient->setAudioEnabled(!m_mediaClient->audioEnabled());
+    m_signalingClient->sendMediaState(m_joinResult.meeting.summary.id,
+                                      !m_mediaClient->audioEnabled(),
+                                      !m_mediaClient->videoEnabled());
+}
+
+void MeetingWindow::toggleVideo()
+{
+    m_mediaClient->setVideoEnabled(!m_mediaClient->videoEnabled());
+    m_signalingClient->sendMediaState(m_joinResult.meeting.summary.id,
+                                      !m_mediaClient->audioEnabled(),
+                                      !m_mediaClient->videoEnabled());
+}
+
+void MeetingWindow::muteAll()
+{
+    m_memberService->muteAll(m_joinResult.meeting.summary.id, true, true);
+}
+
+void MeetingWindow::lockMeeting()
+{
+    m_meetingService->setMeetingLock(m_joinResult.meeting.summary.id, true);
+}
+
+void MeetingWindow::endMeeting()
+{
+    if (QMessageBox::question(this, zh("e7bb93e69d9fe4bc9ae8aeae"), zh("e7a1aee8aea4e7bb93e69d9fe5bd93e5898de4bc9ae8aeaeefbc9f"))
+        != QMessageBox::Yes) {
+        return;
+    }
+    m_meetingService->endMeeting(m_joinResult.meeting.summary.id);
+    close();
+}
+
+void MeetingWindow::saveMinutes()
+{
+    m_minutesService->saveMinutes(m_joinResult.meeting.summary.id,
+                                  m_minutesEdit->toPlainText(),
+                                  m_conclusionEdit->toPlainText());
+    appendChatLine(zh("5be7b3bbe7bb9f5d20e5b7b2e68f90e4baa4e4bc9ae8aeaee7baaae8a681e4bf9de5ad98e8afb7e6b182"));
+}
+
+void MeetingWindow::onSignalEvent(const QString &type, const QJsonObject &body)
+{
+    if (type == "CHAT_MSG_PUSH") {
+        appendChatLine(QStringLiteral("%1: %2")
+                           .arg(body.value("nickname").toString(),
+                                body.value("content").toString()));
+    } else if (type == "MEMBER_JOINED_PUSH" || type == "MEMBER_LEFT_PUSH"
+               || type == "MEMBER_STATE_CHANGED_PUSH") {
+        refreshMembers();
+    } else if (type == "MEETING_ENDED_PUSH") {
+        QMessageBox::information(this, zh("e4bc9ae8aeaee7bb93e69d9f"), zh("e4b8bbe68c81e4babae5b7b2e7bb93e69d9fe4bc9ae8aeae"));
+        close();
+    } else if (type == "KICKED_OUT_PUSH") {
+        QMessageBox::warning(this, zh("e5b7b2e7a6bbe5bc80e4bc9ae8aeae"), zh("e4bda0e5b7b2e8a2abe4b8bbe68c81e4babae7a7bbe587bae4bc9ae8aeae"));
+        close();
+    } else if (type == "NETWORK_POLICY_PUSH") {
+        appendChatLine(zh("5be7bd91e7bb9ce7ad96e795a55d202531").arg(QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact))));
+    }
+}
+
+void MeetingWindow::onMediaStatus(const QString &message)
+{
+    m_mediaStatusLabel->setText(zh("e5aa92e4bd93e78ab6e68081efbc9a2531").arg(message));
+}
+
+void MeetingWindow::sendHeartbeatAndQuality()
+{
+    const qint64 meetingId = m_joinResult.meeting.summary.id;
+    m_monitorService->sendHeartbeat(meetingId);
+    m_monitorService->reportNetworkQuality(meetingId, 60, 0.01, 8, 800, 1200, "high");
+}
+
+void MeetingWindow::appendChatLine(const QString &line)
+{
+    m_chatView->append(line);
+}
+
+void MeetingWindow::refreshFiles()
+{
+    m_fileService->listFiles(m_joinResult.meeting.summary.id);
+}
+
+void MeetingWindow::uploadFile()
+{
+    const QString path = QFileDialog::getOpenFileName(this, zh("e98089e68ba9e69687e4bbb6"));
+    if (!path.isEmpty()) {
+        m_fileService->uploadFile(m_joinResult.meeting.summary.id, path);
+    }
+}
+
+void MeetingWindow::onFilesLoaded(const ApiError &error, const QList<MeetingFile> &files)
+{
+    m_fileList->clear();
+    if (!error.ok()) {
+        m_fileList->addItem(error.message);
+        return;
+    }
+    for (int i = 0; i < files.size(); ++i) {
+        const MeetingFile file = files.at(i);
+        m_fileList->addItem(QStringLiteral("%1  %2 bytes").arg(file.fileName).arg(file.fileSize));
+    }
+}
+
+void MeetingWindow::onFileUploaded(const ApiError &error, const MeetingFile &)
+{
+    appendChatLine(error.ok() ? zh("5be7b3bbe7bb9f5d20e69687e4bbb6e4b88ae4bca0e68890e58a9f") : error.message);
+    refreshFiles();
+}
+
+void MeetingWindow::refreshVotes()
+{
+    m_voteService->listVotes(m_joinResult.meeting.summary.id);
+}
+
+void MeetingWindow::createVote()
+{
+    QString title = m_voteTitleEdit->text().trimmed();
+    if (title.isEmpty()) {
+        title = zh("e68a95e7a5a8");
+    }
+    QStringList options = m_voteOptionsEdit->text().split(';', QString::SkipEmptyParts);
+    if (options.size() < 2) {
+        options.clear();
+        options << QStringLiteral("Agree") << QStringLiteral("Disagree");
+    }
+    m_voteService->createVote(m_joinResult.meeting.summary.id, title, options, false, false);
+}
+
+void MeetingWindow::submitFirstVoteOption()
+{
+    QListWidgetItem *item = m_voteList->currentItem();
+    if (!item) {
+        return;
+    }
+    const qint64 voteId = item->data(Qt::UserRole).toLongLong();
+    const qint64 optionId = item->data(Qt::UserRole + 1).toLongLong();
+    if (voteId > 0 && optionId > 0) {
+        QList<qint64> ids;
+        ids.append(optionId);
+        m_voteService->submitVote(voteId, ids);
+    }
+}
+
+void MeetingWindow::onVoteRawJson(const ApiError &error, const QJsonObject &data)
+{
+    if (!error.ok()) {
+        appendChatLine(error.message);
+        return;
+    }
+    m_voteList->clear();
+    QJsonArray items = data.value("items").toArray();
+    if (items.isEmpty() && data.contains("id")) {
+        refreshVotes();
+        return;
+    }
+    for (int i = 0; i < items.size(); ++i) {
+        QJsonObject vote = items.at(i).toObject();
+        QJsonArray options = vote.value("options").toArray();
+        qint64 firstOptionId = 0;
+        if (!options.isEmpty()) {
+            firstOptionId = static_cast<qint64>(options.at(0).toObject().value("id").toDouble());
+        }
+        QListWidgetItem *item = new QListWidgetItem(QStringLiteral("#%1 %2 [%3]")
+                                                        .arg(static_cast<qint64>(vote.value("id").toDouble()))
+                                                        .arg(vote.value("title").toString())
+                                                        .arg(vote.value("status").toString()));
+        item->setData(Qt::UserRole, static_cast<qint64>(vote.value("id").toDouble()));
+        item->setData(Qt::UserRole + 1, firstOptionId);
+        m_voteList->addItem(item);
+    }
+}
+
+void MeetingWindow::refreshTodos()
+{
+    m_minutesService->listTodos(m_joinResult.meeting.summary.id);
+}
+
+void MeetingWindow::createTodo()
+{
+    const QString title = m_todoTitleEdit->text().trimmed();
+    if (!title.isEmpty()) {
+        m_minutesService->createTodo(m_joinResult.meeting.summary.id, title, 0, QDateTime());
+    }
+}
+
+void MeetingWindow::onMinutesRawJson(const ApiError &error, const QJsonObject &data)
+{
+    if (!error.ok()) {
+        appendChatLine(error.message);
+        return;
+    }
+    QJsonArray items = data.value("items").toArray();
+    if (items.isEmpty() && data.contains("id")) {
+        refreshTodos();
+        return;
+    }
+    m_todoList->clear();
+    for (int i = 0; i < items.size(); ++i) {
+        QJsonObject todo = items.at(i).toObject();
+        m_todoList->addItem(QStringLiteral("#%1 %2 status:%3")
+                                .arg(static_cast<qint64>(todo.value("id").toDouble()))
+                                .arg(todo.value("title").toString())
+                                .arg(todo.value("status").toInt()));
+    }
+}
+
+bool MeetingWindow::isHostLike() const
+{
+    return m_joinResult.selfMember.role == "host"
+        || m_joinResult.selfMember.role == "co_host"
+        || m_joinResult.selfMember.role == "admin";
+}
+
+

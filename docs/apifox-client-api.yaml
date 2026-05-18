@@ -1,0 +1,1529 @@
+﻿openapi: 3.0.3
+info:
+  title: VisionCloud Meeting System - 客户端接口设计
+  version: 1.0.0
+  description: |
+    面向 Qt 客户端的 Apifox/OpenAPI 接口文档。
+
+    说明：
+    - HTTP 接口用于登录、会议管理、文件元数据、投票、纪要、历史记录等业务请求。
+    - 实时会议内事件建议通过 TCP 长连接或 WebSocket 信令通道承载，本文档在 `x-realtime-events` 中定义事件类型。
+    - 音视频媒体流不通过 HTTP 接口传输，客户端通过加入会议接口获取 media_server 连接信息后建立媒体通道。
+servers:
+  - url: http://127.0.0.1:8080/api/v1
+    description: 本地开发环境
+  - url: http://meeting.example.com/api/v1
+    description: Linux 测试环境
+tags:
+  - name: Auth
+    description: 认证与会话
+  - name: User
+    description: 用户资料
+  - name: Meeting
+    description: 会议生命周期
+  - name: Member
+    description: 会议成员与主持人控制
+  - name: Chat
+    description: 会议聊天
+  - name: File
+    description: 会议文件
+  - name: Vote
+    description: 会议投票
+  - name: Minutes
+    description: 会议纪要与待办
+  - name: Admin
+    description: 客户端管理员视图
+  - name: Client
+    description: 客户端运行状态上报
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: 用户注册
+      security: []
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              username: zhangsan
+              password: "123456"
+              nickname: 张三
+              email: zhangsan@example.com
+      responses:
+        "200":
+          description: 注册成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/UserProfile'
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: 用户登录
+      security: []
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: zhangsan
+              password: "123456"
+              device_id: qt-client-001
+      responses:
+        "200":
+          description: 登录结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/LoginResult'
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: 退出登录
+      operationId: logout
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /auth/token/refresh:
+    post:
+      tags: [Auth]
+      summary: 刷新访问令牌
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token:
+                  type: string
+      responses:
+        "200":
+          description: 新令牌
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/TokenPair'
+  /users/me:
+    get:
+      tags: [User]
+      summary: 获取当前用户资料
+      operationId: getCurrentUser
+      responses:
+        "200":
+          description: 当前用户资料
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/UserProfile'
+    put:
+      tags: [User]
+      summary: 修改当前用户资料
+      operationId: updateCurrentUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /users/me/password:
+    put:
+      tags: [User]
+      summary: 修改密码
+      operationId: changePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [old_password, new_password]
+              properties:
+                old_password:
+                  type: string
+                new_password:
+                  type: string
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings:
+    post:
+      tags: [Meeting]
+      summary: 创建会议
+      operationId: createMeeting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMeetingRequest'
+            example:
+              title: 项目周会
+              password: "123456"
+              waiting_room_enabled: true
+              scheduled_start_time: "2026-05-18T10:00:00+08:00"
+      responses:
+        "200":
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/MeetingDetail'
+    get:
+      tags: [Meeting]
+      summary: 查询会议历史
+      operationId: listMeetingHistory
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - name: status
+          in: query
+          schema:
+            type: integer
+            enum: [0, 1, 2, 3]
+          description: 0 未开始，1 进行中，2 已结束，3 已取消
+      responses:
+        "200":
+          description: 会议列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MeetingSummary'
+  /meetings/join:
+    post:
+      tags: [Meeting]
+      summary: 加入会议
+      operationId: joinMeeting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinMeetingRequest'
+            example:
+              meeting_no: "839201"
+              password: "123456"
+              client_media:
+                audio: true
+                video: true
+      responses:
+        "200":
+          description: 加入结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/JoinMeetingResult'
+  /meetings/{meeting_id}:
+    get:
+      tags: [Meeting]
+      summary: 获取会议详情
+      operationId: getMeetingDetail
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      responses:
+        "200":
+          description: 会议详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/MeetingDetail'
+  /meetings/{meeting_id}/leave:
+    post:
+      tags: [Meeting]
+      summary: 离开会议
+      operationId: leaveMeeting
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/end:
+    post:
+      tags: [Meeting]
+      summary: 结束会议
+      description: 仅主持人、联席主持人或管理员可操作。
+      operationId: endMeeting
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/lock:
+    post:
+      tags: [Meeting]
+      summary: 锁定或解锁会议
+      operationId: setMeetingLock
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [locked]
+              properties:
+                locked:
+                  type: boolean
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/members:
+    get:
+      tags: [Member]
+      summary: 获取会议成员列表
+      operationId: listMeetingMembers
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      responses:
+        "200":
+          description: 成员列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MeetingMember'
+  /meetings/{meeting_id}/members/{user_id}/mute:
+    post:
+      tags: [Member]
+      summary: 设置成员音频/视频权限
+      operationId: muteMember
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                audio_muted:
+                  type: boolean
+                video_muted:
+                  type: boolean
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/members/mute-all:
+    post:
+      tags: [Member]
+      summary: 全员静音
+      operationId: muteAllMembers
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [audio_muted]
+              properties:
+                audio_muted:
+                  type: boolean
+                allow_self_unmute:
+                  type: boolean
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/members/{user_id}/kick:
+    post:
+      tags: [Member]
+      summary: 移出会议
+      operationId: kickMember
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/host/transfer:
+    post:
+      tags: [Member]
+      summary: 转让主持人
+      operationId: transferHost
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_user_id]
+              properties:
+                target_user_id:
+                  type: integer
+                  format: int64
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/waiting-room:
+    get:
+      tags: [Member]
+      summary: 获取等候室成员
+      operationId: listWaitingRoomMembers
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      responses:
+        "200":
+          description: 等候室列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/WaitingMember'
+  /meetings/{meeting_id}/waiting-room/{user_id}/approve:
+    post:
+      tags: [Member]
+      summary: 审批等候室成员
+      operationId: approveWaitingMember
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approved]
+              properties:
+                approved:
+                  type: boolean
+                reason:
+                  type: string
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/messages:
+    get:
+      tags: [Chat]
+      summary: 获取会议聊天记录
+      operationId: listChatMessages
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        "200":
+          description: 聊天记录
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/PageResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ChatMessage'
+    post:
+      tags: [Chat]
+      summary: 发送会议聊天消息
+      operationId: sendChatMessage
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              properties:
+                content:
+                  type: string
+                msg_type:
+                  type: string
+                  enum: [text]
+                  default: text
+      responses:
+        "200":
+          description: 消息发送结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/ChatMessage'
+  /meetings/{meeting_id}/messages/{message_id}/pin:
+    post:
+      tags: [Chat]
+      summary: 置顶或取消置顶聊天消息
+      operationId: pinChatMessage
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+        - name: message_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pinned]
+              properties:
+                pinned:
+                  type: boolean
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/files:
+    get:
+      tags: [File]
+      summary: 获取会议文件列表
+      operationId: listMeetingFiles
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      responses:
+        "200":
+          description: 文件列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MeetingFile'
+    post:
+      tags: [File]
+      summary: 上传会议文件
+      operationId: uploadMeetingFile
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "200":
+          description: 上传结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/MeetingFile'
+  /files/{file_id}/download:
+    get:
+      tags: [File]
+      summary: 下载文件
+      operationId: downloadFile
+      parameters:
+        - name: file_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: 文件二进制内容
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+  /meetings/{meeting_id}/votes:
+    get:
+      tags: [Vote]
+      summary: 获取会议投票列表
+      operationId: listVotes
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      responses:
+        "200":
+          description: 投票列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Vote'
+    post:
+      tags: [Vote]
+      summary: 创建投票
+      operationId: createVote
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateVoteRequest'
+      responses:
+        "200":
+          description: 投票创建结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/Vote'
+  /votes/{vote_id}/submit:
+    post:
+      tags: [Vote]
+      summary: 提交投票
+      operationId: submitVote
+      parameters:
+        - $ref: '#/components/parameters/VoteId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [option_ids]
+              properties:
+                option_ids:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /votes/{vote_id}/close:
+    post:
+      tags: [Vote]
+      summary: 关闭投票
+      operationId: closeVote
+      parameters:
+        - $ref: '#/components/parameters/VoteId'
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /votes/{vote_id}/result:
+    get:
+      tags: [Vote]
+      summary: 获取投票结果
+      operationId: getVoteResult
+      parameters:
+        - $ref: '#/components/parameters/VoteId'
+      responses:
+        "200":
+          description: 投票结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/VoteResult'
+  /meetings/{meeting_id}/minutes:
+    get:
+      tags: [Minutes]
+      summary: 获取会议纪要
+      operationId: getMeetingMinutes
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      responses:
+        "200":
+          description: 会议纪要
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/MeetingMinutes'
+    put:
+      tags: [Minutes]
+      summary: 保存会议纪要
+      operationId: saveMeetingMinutes
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveMinutesRequest'
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /meetings/{meeting_id}/todos:
+    post:
+      tags: [Minutes]
+      summary: 创建会议待办
+      operationId: createMeetingTodo
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTodoRequest'
+      responses:
+        "200":
+          description: 创建结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/MeetingTodo'
+    get:
+      tags: [Minutes]
+      summary: 获取会议待办列表
+      operationId: listMeetingTodos
+      parameters:
+        - $ref: '#/components/parameters/MeetingId'
+      responses:
+        "200":
+          description: 待办列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MeetingTodo'
+  /todos/{todo_id}:
+    put:
+      tags: [Minutes]
+      summary: 更新会议待办
+      operationId: updateMeetingTodo
+      parameters:
+        - name: todo_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTodoRequest'
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /client/heartbeat:
+    post:
+      tags: [Client]
+      summary: 客户端心跳
+      operationId: clientHeartbeat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeartbeatRequest'
+      responses:
+        "200":
+          description: 心跳结果
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          server_time:
+                            type: string
+                            format: date-time
+  /client/network-quality:
+    post:
+      tags: [Client]
+      summary: 上报客户端网络质量
+      operationId: reportNetworkQuality
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkQualityReport'
+      responses:
+        "200":
+          $ref: '#/components/responses/Success'
+  /admin/online-users:
+    get:
+      tags: [Admin]
+      summary: 获取在线用户
+      operationId: adminListOnlineUsers
+      responses:
+        "200":
+          description: 在线用户
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/UserProfile'
+  /admin/active-meetings:
+    get:
+      tags: [Admin]
+      summary: 获取进行中的会议
+      operationId: adminListActiveMeetings
+      responses:
+        "200":
+          description: 进行中会议
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MeetingSummary'
+  /admin/system-status:
+    get:
+      tags: [Admin]
+      summary: 获取服务端运行状态
+      operationId: adminGetSystemStatus
+      responses:
+        "200":
+          description: 系统状态
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ApiResponse'
+                  - type: object
+                    properties:
+                      data:
+                        $ref: '#/components/schemas/SystemStatus'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    MeetingId:
+      name: meeting_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    VoteId:
+      name: vote_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        default: 1
+        minimum: 1
+    PageSize:
+      name: page_size
+      in: query
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+  responses:
+    Success:
+      description: 操作成功
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+          example:
+            code: 0
+            message: ok
+            data: null
+  schemas:
+    ApiResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: integer
+          description: 0 表示成功，非 0 表示业务错误
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          nullable: true
+    PageResponse:
+      allOf:
+        - $ref: '#/components/schemas/ApiResponse'
+        - type: object
+          properties:
+            page:
+              type: integer
+            page_size:
+              type: integer
+            total:
+              type: integer
+    RegisterRequest:
+      type: object
+      required: [username, password, nickname]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+        nickname:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+        device_id:
+          type: string
+        client_version:
+          type: string
+    TokenPair:
+      type: object
+      properties:
+        access_token:
+          type: string
+        refresh_token:
+          type: string
+        expires_in:
+          type: integer
+          description: access_token 有效秒数
+    LoginResult:
+      allOf:
+        - $ref: '#/components/schemas/TokenPair'
+        - type: object
+          properties:
+            user:
+              $ref: '#/components/schemas/UserProfile'
+            signaling_server:
+              $ref: '#/components/schemas/ServerEndpoint'
+    UserProfile:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        username:
+          type: string
+        nickname:
+          type: string
+        avatar_url:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        status:
+          type: integer
+          description: 1 正常，0 禁用
+    UpdateProfileRequest:
+      type: object
+      properties:
+        nickname:
+          type: string
+        avatar_url:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+    CreateMeetingRequest:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+        password:
+          type: string
+        waiting_room_enabled:
+          type: boolean
+        scheduled_start_time:
+          type: string
+          format: date-time
+    JoinMeetingRequest:
+      type: object
+      required: [meeting_no]
+      properties:
+        meeting_no:
+          type: string
+        password:
+          type: string
+        client_media:
+          type: object
+          properties:
+            audio:
+              type: boolean
+            video:
+              type: boolean
+    JoinMeetingResult:
+      type: object
+      properties:
+        join_status:
+          type: string
+          enum: [joined, waiting]
+        meeting:
+          $ref: '#/components/schemas/MeetingDetail'
+        self_member:
+          $ref: '#/components/schemas/MeetingMember'
+        signaling_server:
+          $ref: '#/components/schemas/ServerEndpoint'
+        media_server:
+          $ref: '#/components/schemas/MediaServerEndpoint'
+    MeetingSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        meeting_no:
+          type: string
+        title:
+          type: string
+        creator_id:
+          type: integer
+          format: int64
+        host_id:
+          type: integer
+          format: int64
+        status:
+          type: integer
+        member_count:
+          type: integer
+        scheduled_start_time:
+          type: string
+          format: date-time
+        actual_start_time:
+          type: string
+          format: date-time
+        end_time:
+          type: string
+          format: date-time
+    MeetingDetail:
+      allOf:
+        - $ref: '#/components/schemas/MeetingSummary'
+        - type: object
+          properties:
+            is_locked:
+              type: boolean
+            waiting_room_enabled:
+              type: boolean
+            members:
+              type: array
+              items:
+                $ref: '#/components/schemas/MeetingMember'
+    MeetingMember:
+      type: object
+      properties:
+        user_id:
+          type: integer
+          format: int64
+        nickname:
+          type: string
+        avatar_url:
+          type: string
+        role:
+          type: string
+          enum: [host, co_host, member, visitor, admin]
+        status:
+          type: string
+          enum: [online, offline, waiting]
+        audio_muted:
+          type: boolean
+        video_muted:
+          type: boolean
+        sharing_screen:
+          type: boolean
+        joined_at:
+          type: string
+          format: date-time
+    WaitingMember:
+      type: object
+      properties:
+        user_id:
+          type: integer
+          format: int64
+        nickname:
+          type: string
+        requested_at:
+          type: string
+          format: date-time
+    ChatMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        meeting_id:
+          type: integer
+          format: int64
+        sender_id:
+          type: integer
+          format: int64
+        sender_name:
+          type: string
+        msg_type:
+          type: string
+          enum: [text, system, file]
+        content:
+          type: string
+        pinned:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    MeetingFile:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        meeting_id:
+          type: integer
+          format: int64
+        uploader_id:
+          type: integer
+          format: int64
+        uploader_name:
+          type: string
+        file_name:
+          type: string
+        file_size:
+          type: integer
+          format: int64
+        file_type:
+          type: string
+        md5:
+          type: string
+        download_url:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+    CreateVoteRequest:
+      type: object
+      required: [title, options]
+      properties:
+        title:
+          type: string
+        options:
+          type: array
+          minItems: 2
+          items:
+            type: string
+        multiple:
+          type: boolean
+          default: false
+        anonymous:
+          type: boolean
+          default: false
+    Vote:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        meeting_id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        creator_id:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [open, closed]
+        multiple:
+          type: boolean
+        anonymous:
+          type: boolean
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/VoteOption'
+        created_at:
+          type: string
+          format: date-time
+    VoteOption:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        option_text:
+          type: string
+    VoteResult:
+      type: object
+      properties:
+        vote_id:
+          type: integer
+          format: int64
+        total_count:
+          type: integer
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              option_id:
+                type: integer
+                format: int64
+              option_text:
+                type: string
+              count:
+                type: integer
+              percent:
+                type: number
+                format: double
+    SaveMinutesRequest:
+      type: object
+      properties:
+        summary:
+          type: string
+        conclusion:
+          type: string
+    MeetingMinutes:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        meeting_id:
+          type: integer
+          format: int64
+        editor_id:
+          type: integer
+          format: int64
+        summary:
+          type: string
+        conclusion:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    CreateTodoRequest:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+        assignee_id:
+          type: integer
+          format: int64
+        deadline:
+          type: string
+          format: date-time
+    UpdateTodoRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        assignee_id:
+          type: integer
+          format: int64
+        deadline:
+          type: string
+          format: date-time
+        status:
+          type: integer
+          description: 0 待处理，1 已完成，2 已取消
+    MeetingTodo:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        meeting_id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        assignee_id:
+          type: integer
+          format: int64
+        assignee_name:
+          type: string
+        deadline:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    HeartbeatRequest:
+      type: object
+      properties:
+        current_meeting_id:
+          type: integer
+          format: int64
+        client_time:
+          type: string
+          format: date-time
+    NetworkQualityReport:
+      type: object
+      required: [meeting_id]
+      properties:
+        meeting_id:
+          type: integer
+          format: int64
+        rtt_ms:
+          type: integer
+        packet_loss_rate:
+          type: number
+          format: double
+        jitter_ms:
+          type: integer
+        uplink_kbps:
+          type: integer
+        downlink_kbps:
+          type: integer
+        suggested_video_level:
+          type: string
+          enum: [high, medium, low, audio_only]
+    ServerEndpoint:
+      type: object
+      properties:
+        protocol:
+          type: string
+          enum: [tcp, websocket]
+        host:
+          type: string
+        port:
+          type: integer
+        path:
+          type: string
+    MediaServerEndpoint:
+      type: object
+      properties:
+        protocol:
+          type: string
+          enum: [udp, tcp]
+        host:
+          type: string
+        port:
+          type: integer
+        room_token:
+          type: string
+    SystemStatus:
+      type: object
+      properties:
+        online_user_count:
+          type: integer
+        active_meeting_count:
+          type: integer
+        media_stream_count:
+          type: integer
+        cpu_usage:
+          type: number
+        memory_usage:
+          type: number
+        network_in_kbps:
+          type: integer
+        network_out_kbps:
+          type: integer
+x-error-codes:
+  - code: 0
+    message: 成功
+  - code: 10001
+    message: 参数错误
+  - code: 10002
+    message: 未登录
+  - code: 10003
+    message: token 失效
+  - code: 10004
+    message: 权限不足
+  - code: 20001
+    message: 用户不存在
+  - code: 20002
+    message: 密码错误
+  - code: 30001
+    message: 会议不存在
+  - code: 30002
+    message: 会议密码错误
+  - code: 30003
+    message: 会议已锁定
+  - code: 30004
+    message: 用户已在会议中
+  - code: 40001
+    message: 文件过大
+  - code: 40002
+    message: 文件类型不允许
+  - code: 50001
+    message: 服务器内部错误
+x-realtime-events:
+  transport:
+    - TCP 长连接
+    - WebSocket ws://host:port/ws?token={access_token}
+  message_format:
+    type: object
+    required: [type, seq, timestamp, body]
+    properties:
+      type:
+        type: string
+      seq:
+        type: string
+      token:
+        type: string
+      timestamp:
+        type: integer
+      body:
+        type: object
+  client_to_server:
+    - JOIN_SIGNALING_REQ
+    - LEAVE_SIGNALING_REQ
+    - HEARTBEAT
+    - MEDIA_STATE_CHANGE_REQ
+    - SCREEN_SHARE_STATE_REQ
+  server_to_client:
+    - MEMBER_JOINED_PUSH
+    - MEMBER_LEFT_PUSH
+    - MEMBER_STATE_CHANGED_PUSH
+    - CHAT_MSG_PUSH
+    - FILE_UPLOADED_PUSH
+    - VOTE_CREATED_PUSH
+    - VOTE_RESULT_PUSH
+    - MINUTES_UPDATED_PUSH
+    - TODO_CHANGED_PUSH
+    - MEETING_LOCK_CHANGED_PUSH
+    - MEETING_ENDED_PUSH
+    - KICKED_OUT_PUSH
+    - NETWORK_POLICY_PUSH
