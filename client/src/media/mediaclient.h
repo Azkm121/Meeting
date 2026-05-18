@@ -2,10 +2,12 @@
 #define MEDIACLIENT_H
 
 #include <QObject>
+#include <QAudioFormat>
 #include <QHostAddress>
 #include "apitypes.h"
 
 class QAudioInput;
+class QAudioOutput;
 class QCamera;
 class QCameraViewfinder;
 class QIODevice;
@@ -37,12 +39,17 @@ signals:
 private:
     void startAudioInput();
     void stopAudioInput();
+    void startAudioOutput();
+    void stopAudioOutput();
     void startCamera();
     void stopCamera();
     void sendMediaStatePacket();
+    void sendAudioPacket(const QByteArray &pcm);
 
 private slots:
     void sendKeepAlive();
+    void onAudioInputReady();
+    void readPendingDatagrams();
 
 private:
     MediaServerEndpoint m_endpoint;
@@ -54,10 +61,14 @@ private:
     bool m_videoEnabled;
     QCameraViewfinder *m_viewfinder;
     QCamera *m_camera;
+    QAudioFormat m_audioFormat;
     QAudioInput *m_audioInput;
     QIODevice *m_audioDevice;
+    QAudioOutput *m_audioOutput;
+    QIODevice *m_audioOutputDevice;
     QUdpSocket *m_udpSocket;
     QTimer *m_keepAliveTimer;
+    quint32 m_audioSequence;
 };
 
 #endif
