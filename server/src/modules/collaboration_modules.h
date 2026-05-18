@@ -3,6 +3,7 @@
 
 #include "in_memory_database.h"
 #include "router.h"
+#include "token_manager.h"
 
 class FileModule
 {
@@ -40,10 +41,11 @@ public:
 class AdminModule
 {
 public:
-    explicit AdminModule(InMemoryDatabase *db);
+    AdminModule(InMemoryDatabase *db, TokenManager *tokens);
     void registerRoutes(Router *router);
 private:
     InMemoryDatabase *m_db;
+    TokenManager *m_tokens;
 };
 
 class OpsModule

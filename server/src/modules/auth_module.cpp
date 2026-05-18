@@ -60,6 +60,7 @@ HttpResponse AuthModule::login(const HttpRequest &request)
         return response;
     }
 
+    m_tokens->markOnline(user.id);
     const std::string access = m_tokens->issueAccessToken(user.id);
     const std::string refresh = m_tokens->issueRefreshToken(user.id);
     std::string signaling = json::object({
@@ -82,6 +83,9 @@ HttpResponse AuthModule::login(const HttpRequest &request)
 HttpResponse AuthModule::logout(const HttpRequest &request)
 {
     m_tokens->revoke(request.token);
+    if (request.userId > 0) {
+        m_tokens->markOffline(request.userId);
+    }
     HttpResponse response;
     response.body = ApiResponse::success();
     return response;

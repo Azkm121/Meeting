@@ -7,6 +7,7 @@
 #include <ctime>
 #include <fstream>
 #include <sstream>
+#include <set>
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <direct.h>
@@ -380,15 +381,18 @@ void ClientMonitorModule::registerRoutes(Router *router)
     });
 }
 
-AdminModule::AdminModule(InMemoryDatabase *db) : m_db(db) {}
+AdminModule::AdminModule(InMemoryDatabase *db, TokenManager *tokens) : m_db(db), m_tokens(tokens) {}
 
 void AdminModule::registerRoutes(Router *router)
 {
     router->add("GET", "/admin/online-users", [this](const HttpRequest &, const std::map<std::string, std::string> &) {
         std::vector<User> users = m_db->listUsers();
+        std::set<long long> online = m_tokens ? m_tokens->onlineUserIds() : std::set<long long>();
         std::vector<std::string> items;
         for (size_t i = 0; i < users.size(); ++i) {
-            items.push_back(userToJson(users[i]));
+            if (online.find(users[i].id) != online.end()) {
+                items.push_back(userToJson(users[i]));
+            }
         }
         HttpResponse response;
         response.body = ApiResponse::success(json::array(items));
@@ -453,3 +457,5 @@ void OpsModule::registerRoutes(Router *router)
         return response;
     });
 }
+
+
