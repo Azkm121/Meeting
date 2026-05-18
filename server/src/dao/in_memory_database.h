@@ -24,7 +24,8 @@ public:
     Meeting createMeeting(const std::string &title,
                           const std::string &passwordHash,
                           bool waitingRoomEnabled,
-                          long long creatorId);
+                          long long creatorId,
+                          const std::string &scheduledStartTime = std::string());
     bool findMeetingByNo(const std::string &meetingNo, Meeting *meeting) const;
     bool findMeetingById(long long meetingId, Meeting *meeting) const;
     bool updateMeeting(const Meeting &meeting);
@@ -57,7 +58,8 @@ public:
                               const std::string &uploaderName,
                               const std::string &fileName,
                               long long fileSize,
-                              const std::string &fileType);
+                              const std::string &fileType,
+                              const std::string &storagePath = std::string());
     std::vector<MeetingFileRecord> listFiles(long long meetingId) const;
     bool findFile(long long fileId, MeetingFileRecord *file) const;
 
@@ -84,6 +86,13 @@ public:
                            const std::string &assigneeName,
                            const std::string &deadline);
     std::vector<MeetingTodo> listTodos(long long meetingId) const;
+    OperationLog addOperationLog(long long userId,
+                                    const std::string &action,
+                                    const std::string &targetType,
+                                    long long targetId,
+                                    const std::string &detail);
+    std::vector<OperationLog> listOperationLogs() const;
+
     bool updateTodo(long long todoId,
                     const std::string &title,
                     long long assigneeId,
@@ -104,6 +113,7 @@ private:
     long long m_nextVoteOptionId;
     long long m_nextMinutesId;
     long long m_nextTodoId;
+    long long m_nextLogId;
     std::map<long long, User> m_users;
     std::map<std::string, long long> m_userByName;
     std::map<long long, Meeting> m_meetings;
@@ -115,7 +125,7 @@ private:
     std::map<long long, Vote> m_votes;
     std::map<long long, MeetingMinutes> m_minutesByMeeting;
     std::map<long long, MeetingTodo> m_todos;
+    std::vector<OperationLog> m_operationLogs;
 };
 
 #endif
-

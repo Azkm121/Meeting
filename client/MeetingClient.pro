@@ -38,7 +38,8 @@ SOURCES += \
     src/media/mediaclient.cpp \
     src/ui/loginwindow.cpp \
     src/ui/mainwindow.cpp \
-    src/ui/meetingwindow.cpp
+    src/ui/meetingwindow.cpp \
+    src/ui/adminwindow.cpp
 
 HEADERS += \
     src/common/appconfig.h \
@@ -59,4 +60,5 @@ HEADERS += \
     src/media/mediaclient.h \
     src/ui/loginwindow.h \
     src/ui/mainwindow.h \
-    src/ui/meetingwindow.h
+    src/ui/meetingwindow.h \
+    src/ui/adminwindow.h

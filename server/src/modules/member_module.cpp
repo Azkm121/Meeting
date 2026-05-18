@@ -55,6 +55,7 @@ void MemberModule::registerRoutes(Router *router)
         } else {
             m_db->upsertMember(meetingId, userId, entry.nickname, "member", "rejected");
         }
+        m_db->addOperationLog(0, approved ? "APPROVE_WAITING" : "REJECT_WAITING", "meeting", meetingId, entry.nickname);
         response.body = ApiResponse::success(waitingRoomEntryToJson(entry));
         return response;
     });
@@ -105,6 +106,7 @@ HttpResponse MemberModule::muteAll(const HttpRequest &request, long long meeting
 HttpResponse MemberModule::kickMember(long long meetingId, long long userId)
 {
     m_db->removeMember(meetingId, userId);
+    m_db->addOperationLog(0, "KICK_MEMBER", "meeting", meetingId, std::to_string(userId));
     HttpResponse response;
     response.body = ApiResponse::success();
     return response;
@@ -120,6 +122,7 @@ HttpResponse MemberModule::transferHost(long long meetingId, long long targetUse
     }
     meeting.hostId = targetUserId;
     m_db->updateMeeting(meeting);
+    m_db->addOperationLog(0, "TRANSFER_HOST", "meeting", meetingId, std::to_string(targetUserId));
     MeetingMember member;
     if (m_db->findMember(meetingId, targetUserId, &member)) {
         member.role = "host";

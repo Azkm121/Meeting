@@ -1,7 +1,16 @@
 #include "collaboration_modules.h"
 
+#include <algorithm>
+#include <cerrno>
+#include <cctype>
 #include <cstdlib>
+#include <ctime>
+#include <fstream>
 #include <sstream>
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 #include "api_response.h"
 #include "json.h"
 #include "serializers.h"
@@ -29,6 +38,95 @@ static std::vector<std::string> parseOptions(const std::string &raw)
     return options;
 }
 
+
+static std::string headerValue(const HttpRequest &req, const std::string &name)
+{
+    std::map<std::string, std::string>::const_iterator it = req.headers.find(name);
+    return it == req.headers.end() ? "" : it->second;
+}
+
+static std::string lowerCopy(const std::string &value)
+{
+    std::string out = value;
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return out;
+}
+
+static std::string baseName(const std::string &path)
+{
+    size_t pos = path.find_last_of("/\\");
+    return pos == std::string::npos ? path : path.substr(pos + 1);
+}
+
+static bool allowedUploadName(const std::string &name)
+{
+    const std::string lower = lowerCopy(name);
+    const char *allowed[] = {".txt", ".md", ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".png", ".jpg", ".jpeg", ".zip"};
+    for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); ++i) {
+        if (lower.size() >= std::string(allowed[i]).size() && lower.rfind(allowed[i]) == lower.size() - std::string(allowed[i]).size()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool ensureDir(const std::string &path)
+{
+#ifdef _WIN32
+    return _mkdir(path.c_str()) == 0 || errno == EEXIST;
+#else
+    return mkdir(path.c_str(), 0755) == 0 || errno == EEXIST;
+#endif
+}
+
+static bool parseMultipartFile(const HttpRequest &req, std::string *fileName, std::string *contentType, std::string *content)
+{
+    const std::string type = headerValue(req, "content-type");
+    const std::string marker = "boundary=";
+    size_t boundaryPos = type.find(marker);
+    if (boundaryPos == std::string::npos) {
+        return false;
+    }
+    std::string boundary = "--" + type.substr(boundaryPos + marker.size());
+    size_t partStart = req.body.find(boundary);
+    if (partStart == std::string::npos) {
+        return false;
+    }
+    partStart += boundary.size();
+    if (req.body.compare(partStart, 2, "\r\n") == 0) {
+        partStart += 2;
+    }
+    size_t headerEnd = req.body.find("\r\n\r\n", partStart);
+    if (headerEnd == std::string::npos) {
+        return false;
+    }
+    std::string partHeader = req.body.substr(partStart, headerEnd - partStart);
+    size_t filenamePos = partHeader.find("filename=\"");
+    if (filenamePos == std::string::npos) {
+        return false;
+    }
+    filenamePos += 10;
+    size_t filenameEnd = partHeader.find('"', filenamePos);
+    if (filenameEnd == std::string::npos) {
+        return false;
+    }
+    *fileName = baseName(partHeader.substr(filenamePos, filenameEnd - filenamePos));
+    size_t typePos = lowerCopy(partHeader).find("content-type:");
+    if (typePos != std::string::npos) {
+        size_t lineEnd = partHeader.find("\r\n", typePos);
+        *contentType = partHeader.substr(typePos + 13, lineEnd == std::string::npos ? std::string::npos : lineEnd - typePos - 13);
+        while (!contentType->empty() && std::isspace(static_cast<unsigned char>((*contentType)[0]))) contentType->erase(contentType->begin());
+    } else {
+        *contentType = "application/octet-stream";
+    }
+    size_t dataStart = headerEnd + 4;
+    size_t dataEnd = req.body.find("\r\n" + boundary, dataStart);
+    if (dataEnd == std::string::npos) {
+        return false;
+    }
+    *content = req.body.substr(dataStart, dataEnd - dataStart);
+    return true;
+}
 static std::vector<long long> parseIds(const std::string &raw)
 {
     std::vector<long long> ids;
@@ -65,15 +163,43 @@ void FileModule::registerRoutes(Router *router)
     });
     router->add("POST", "/meetings/{meeting_id}/files", [this](const HttpRequest &req, const std::map<std::string, std::string> &p) {
         const long long meetingId = std::atoll(p.at("meeting_id").c_str());
+        std::string fileName;
+        std::string fileType;
+        std::string content;
+        HttpResponse response;
+        if (!parseMultipartFile(req, &fileName, &fileType, &content)) {
+            response.body = ApiResponse::error(10001, "multipart file required");
+            return response;
+        }
+        const long long maxBytes = 20LL * 1024LL * 1024LL;
+        if (static_cast<long long>(content.size()) > maxBytes) {
+            response.body = ApiResponse::error(40001, "file too large");
+            return response;
+        }
+        if (!allowedUploadName(fileName)) {
+            response.body = ApiResponse::error(40002, "file type not allowed");
+            return response;
+        }
+        ensureDir("uploads");
+        std::ostringstream storedName;
+        storedName << "uploads/meeting_" << meetingId << "_" << std::time(0) << "_" << fileName;
+        std::ofstream out(storedName.str().c_str(), std::ios::binary);
+        if (!out) {
+            response.body = ApiResponse::error(50001, "save file failed");
+            return response;
+        }
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        out.close();
         User user;
         m_db->findUserById(req.userId, &user);
         MeetingFileRecord file = m_db->addFile(meetingId,
                                                req.userId,
                                                user.nickname,
-                                               "uploaded.bin",
-                                               static_cast<long long>(req.body.size()),
-                                               "application/octet-stream");
-        HttpResponse response;
+                                               fileName,
+                                               static_cast<long long>(content.size()),
+                                               fileType,
+                                               storedName.str());
+        m_db->addOperationLog(req.userId, "UPLOAD_FILE", "file", file.id, file.fileName);
         response.body = ApiResponse::success(meetingFileToJson(file));
         return response;
     });
@@ -87,8 +213,17 @@ void FileModule::registerRoutes(Router *router)
             response.body = ApiResponse::error(40001, "file not found");
             return response;
         }
+        std::ifstream in(file.storagePath.c_str(), std::ios::binary);
+        if (!in) {
+            response.status = 404;
+            response.contentType = "application/json; charset=utf-8";
+            response.body = ApiResponse::error(40001, "file body not found");
+            return response;
+        }
+        std::ostringstream content;
+        content << in.rdbuf();
         response.headers["Content-Disposition"] = "attachment; filename=\"" + file.fileName + "\"";
-        response.body = "";
+        response.body = content.str();
         return response;
     });
 }
@@ -123,6 +258,7 @@ void VoteModule::registerRoutes(Router *router)
                                      body["multiple"] == "true",
                                      body["anonymous"] == "true");
         HttpResponse response;
+        m_db->addOperationLog(req.userId, "CREATE_VOTE", "vote", vote.id, vote.title);
         response.body = ApiResponse::success(voteToJson(vote));
         return response;
     });
@@ -170,7 +306,9 @@ void MinutesModule::registerRoutes(Router *router)
     });
     router->add("PUT", "/meetings/{meeting_id}/minutes", [this](const HttpRequest &req, const std::map<std::string, std::string> &p) {
         std::map<std::string, std::string> body = json::parseFlatObject(req.body);
-        m_db->saveMinutes(std::atoll(p.at("meeting_id").c_str()), req.userId, body["summary"], body["conclusion"]);
+        const long long meetingId = std::atoll(p.at("meeting_id").c_str());
+        m_db->saveMinutes(meetingId, req.userId, body["summary"], body["conclusion"]);
+        m_db->addOperationLog(req.userId, "SAVE_MINUTES", "meeting", meetingId, "");
         HttpResponse response;
         response.body = ApiResponse::success();
         return response;
@@ -199,6 +337,7 @@ void MinutesModule::registerRoutes(Router *router)
                                             assigneeName,
                                             body["deadline"]);
         HttpResponse response;
+        m_db->addOperationLog(req.userId, "CREATE_TODO", "todo", todo.id, todo.title);
         response.body = ApiResponse::success(todoToJson(todo));
         return response;
     });
@@ -267,7 +406,16 @@ void AdminModule::registerRoutes(Router *router)
         response.body = ApiResponse::success(json::array(items));
         return response;
     });
-    router->add("GET", "/admin/system-status", [](const HttpRequest &, const std::map<std::string, std::string> &) {
+    router->add("GET", "/admin/operation-logs", [this](const HttpRequest &, const std::map<std::string, std::string> &) {
+        std::vector<OperationLog> logs = m_db->listOperationLogs();
+        std::vector<std::string> items;
+        for (size_t i = 0; i < logs.size(); ++i) {
+            items.push_back(operationLogToJson(logs[i]));
+        }
+        HttpResponse response;
+        response.body = ApiResponse::success(json::array(items));
+        return response;
+    });    router->add("GET", "/admin/system-status", [](const HttpRequest &, const std::map<std::string, std::string> &) {
         std::string status = json::object({
             {"online_user_count", "1"},
             {"active_meeting_count", "0"},

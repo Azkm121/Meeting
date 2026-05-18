@@ -74,7 +74,7 @@ int main(int argc, char *argv[])
                      [&](const ServerEndpoint &) {
         loginWindow.hide();
         if (!mainWindow) {
-            mainWindow = new MainWindow(&session, &authService, &meetingService);
+            mainWindow = new MainWindow(&session, &authService, &meetingService, &adminService);
             QObject::connect(mainWindow, &MainWindow::openMeetingRequested,
                              [&](const JoinMeetingResult &result) {
                 if (meetingWindow) {

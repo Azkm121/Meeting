@@ -25,7 +25,7 @@ std::string meetingSummaryToJson(const Meeting &meeting, int memberCount)
         {"host_id", json::number(meeting.hostId)},
         {"status", json::number(meeting.status)},
         {"member_count", json::number(memberCount)},
-        {"scheduled_start_time", json::quote("")},
+        {"scheduled_start_time", json::quote(meeting.scheduledStartTime)},
         {"actual_start_time", json::quote("")},
         {"end_time", json::quote("")}
     });
@@ -62,7 +62,7 @@ std::string meetingDetailToJson(const Meeting &meeting,
         {"host_id", json::number(meeting.hostId)},
         {"status", json::number(meeting.status)},
         {"member_count", json::number(static_cast<int>(members.size()))},
-        {"scheduled_start_time", json::quote("")},
+        {"scheduled_start_time", json::quote(meeting.scheduledStartTime)},
         {"actual_start_time", json::quote("")},
         {"end_time", json::quote("")},
         {"is_locked", json::boolean(meeting.locked)},
@@ -184,6 +184,18 @@ std::string waitingRoomEntryToJson(const WaitingRoomEntry &entry)
         {"user_id", json::number(entry.userId)},
         {"nickname", json::quote(entry.nickname)},
         {"status", json::quote(entry.status)},
+        {"created_at", json::quote("")}
+    });
+}
+std::string operationLogToJson(const OperationLog &log)
+{
+    return json::object({
+        {"id", json::number(log.id)},
+        {"user_id", json::number(log.userId)},
+        {"action", json::quote(log.action)},
+        {"target_type", json::quote(log.targetType)},
+        {"target_id", json::number(log.targetId)},
+        {"detail", json::quote(log.detail)},
         {"created_at", json::quote("")}
     });
 }

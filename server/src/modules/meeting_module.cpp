@@ -79,6 +79,7 @@ HttpResponse MeetingModule::createMeeting(const HttpRequest &request)
                                           body["waiting_room_enabled"] == "true",
                                           request.userId);
     m_db->upsertMember(meeting.id, request.userId, user.nickname, "host", "online");
+    m_db->addOperationLog(request.userId, "CREATE_MEETING", "meeting", meeting.id, meeting.title);
     std::cout << "[meeting] created id=" << meeting.id
               << " meeting_no=" << meeting.meetingNo
               << " host_id=" << request.userId << std::endl;
@@ -184,6 +185,7 @@ HttpResponse MeetingModule::getMeeting(const HttpRequest &request, long long mee
 HttpResponse MeetingModule::leaveMeeting(const HttpRequest &request, long long meetingId)
 {
     m_db->removeMember(meetingId, request.userId);
+    m_db->addOperationLog(request.userId, "LEAVE_MEETING", "meeting", meetingId, "");
     HttpResponse response;
     response.body = ApiResponse::success();
     return response;

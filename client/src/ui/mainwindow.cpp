@@ -2,6 +2,7 @@
 
 #include <QAction>
 #include <QByteArray>
+#include <QDateTimeEdit>
 #include <QCheckBox>
 #include <QDebug>
 #include <QFormLayout>
@@ -15,6 +16,8 @@
 #include <QPushButton>
 #include <QTimer>
 #include <QVBoxLayout>
+#include "adminservice.h"
+#include "adminwindow.h"
 #include "authservice.h"
 #include "meetingservice.h"
 #include "usersession.h"
@@ -29,12 +32,15 @@ QString zh(const char *hex)
 MainWindow::MainWindow(UserSession *session,
                        AuthService *authService,
                        MeetingService *meetingService,
+                       AdminService *adminService,
                        QWidget *parent)
     : QMainWindow(parent),
       m_session(session),
       m_authService(authService),
       m_meetingService(meetingService),
-      m_waitingApprovalTimer(new QTimer(this))
+      m_adminService(adminService),
+      m_waitingApprovalTimer(new QTimer(this)),
+      m_adminWindow(0)
 {
     setWindowTitle(QStringLiteral("VisionCloud Meet - Workspace"));
     resize(760, 520);
@@ -126,6 +132,14 @@ void MainWindow::onJoinMeeting()
     m_meetingService->joinMeeting(m_waitingMeetingNo, m_waitingMeetingPassword, true, true);
 }
 
+void MainWindow::onOpenAdminWindow()
+{
+    if (!m_adminWindow) {
+        m_adminWindow = new AdminWindow(m_adminService, this);
+    }
+    m_adminWindow->show();
+    m_adminWindow->raise();
+}
 void MainWindow::onRefreshHistory()
 {
     m_meetingService->listMeetingHistory();

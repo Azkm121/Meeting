@@ -4,6 +4,8 @@
 #include <QCameraViewfinder>
 #include <QCloseEvent>
 #include <QFileDialog>
+#include <QFile>
+#include <QNetworkReply>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -142,11 +144,13 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     m_minutesEdit = new QTextEdit(this);
     m_conclusionEdit = new QTextEdit(this);
     QPushButton *saveMinutesButton = new QPushButton(zh("e4bf9de5ad98e7baaae8a681"), this);
+    QPushButton *exportMinutesButton = new QPushButton(zh("e5afbce587bae7baaae8a681"), this);
     minutesLayout->addWidget(new QLabel(zh("e4bc9ae8aeaee69198e8a681"), this));
     minutesLayout->addWidget(m_minutesEdit);
     minutesLayout->addWidget(new QLabel(zh("e4bc9ae8aeaee7bb93e8aeba"), this));
     minutesLayout->addWidget(m_conclusionEdit);
     minutesLayout->addWidget(saveMinutesButton);
+    minutesLayout->addWidget(exportMinutesButton);
     tabs->addTab(minutesTab, zh("e7baaae8a681"));
 
     QWidget *moreTab = new QWidget(this);
@@ -157,8 +161,10 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     QHBoxLayout *fileButtons = new QHBoxLayout;
     QPushButton *refreshFilesButton = new QPushButton(zh("e588b7e696b0"), this);
     QPushButton *uploadFileButton = new QPushButton(zh("e4b88ae4bca0e69687e4bbb6"), this);
+    QPushButton *downloadFileButton = new QPushButton(zh("e4b88be8bdbde69687e4bbb6"), this);
     fileButtons->addWidget(refreshFilesButton);
     fileButtons->addWidget(uploadFileButton);
+    fileButtons->addWidget(downloadFileButton);
     moreLayout->addWidget(m_fileList);
     moreLayout->addLayout(fileButtons);
 
@@ -217,8 +223,10 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     connect(lockButton, SIGNAL(clicked()), this, SLOT(lockMeeting()));
     connect(endButton, SIGNAL(clicked()), this, SLOT(endMeeting()));
     connect(saveMinutesButton, SIGNAL(clicked()), this, SLOT(saveMinutes()));
+    connect(exportMinutesButton, SIGNAL(clicked()), this, SLOT(exportMinutes()));
     connect(refreshFilesButton, SIGNAL(clicked()), this, SLOT(refreshFiles()));
     connect(uploadFileButton, SIGNAL(clicked()), this, SLOT(uploadFile()));
+    connect(downloadFileButton, SIGNAL(clicked()), this, SLOT(downloadSelectedFile()));
     connect(refreshVotesButton, SIGNAL(clicked()), this, SLOT(refreshVotes()));
     connect(createVoteButton, SIGNAL(clicked()), this, SLOT(createVote()));
     connect(submitVoteButton, SIGNAL(clicked()), this, SLOT(submitFirstVoteOption()));
@@ -441,6 +449,32 @@ void MeetingWindow::saveMinutes()
     appendChatLine(zh("5be7b3bbe7bb9f5d20e5b7b2e68f90e4baa4e4bc9ae8aeaee7baaae8a681e4bf9de5ad98e8afb7e6b182"));
 }
 
+void MeetingWindow::exportMinutes()
+{
+    const QString path = QFileDialog::getSaveFileName(this,
+                                                      zh("e5afbce587bae7baaae8a681"),
+                                                      QStringLiteral("meeting-minutes-%1.md").arg(m_joinResult.meeting.summary.meetingNo),
+                                                      QStringLiteral("Markdown (*.md);;Text (*.txt)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        appendChatLine(zh("5be7b3bbe7bb9f5d20e7baaae8a681e5afbce587bae5a4b1e8b4a5"));
+        return;
+    }
+    QString content;
+    content += QStringLiteral("# %1\n\n").arg(m_joinResult.meeting.summary.title);
+    content += zh("232320e4bc9ae8aeaee69198e8a6810a");
+    content += m_minutesEdit->toPlainText();
+    content += QStringLiteral("\n\n");
+    content += zh("232320e4bc9ae8aeaee7bb93e8aeba0a");
+    content += m_conclusionEdit->toPlainText();
+    content += QStringLiteral("\n");
+    file.write(content.toUtf8());
+    file.close();
+    appendChatLine(zh("5be7b3bbe7bb9f5d20e7baaae8a681e5b7b2e5afbce587ba"));
+}
 void MeetingWindow::onSignalEvent(const QString &type, const QJsonObject &body)
 {
     if (type == "CHAT_MSG_PUSH") {
@@ -491,9 +525,47 @@ void MeetingWindow::uploadFile()
     }
 }
 
+void MeetingWindow::downloadSelectedFile()
+{
+    QListWidgetItem *item = m_fileList->currentItem();
+    if (!item) {
+        appendChatLine(zh("5be7b3bbe7bb9f5d20e8afb7e98089e68ba9e69687e4bbb6"));
+        return;
+    }
+    const int row = m_fileList->row(item);
+    if (row < 0 || row >= m_files.size()) {
+        return;
+    }
+    const MeetingFile fileInfo = m_files.at(row);
+    const QString path = QFileDialog::getSaveFileName(this,
+                                                      zh("e4bf9de5ad98e69687e4bbb6"),
+                                                      fileInfo.fileName);
+    if (path.isEmpty()) {
+        return;
+    }
+    QNetworkReply *reply = m_fileService->downloadFile(fileInfo.id);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, path]() {
+        if (reply->error() != QNetworkReply::NoError) {
+            appendChatLine(reply->errorString());
+            reply->deleteLater();
+            return;
+        }
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly)) {
+            appendChatLine(zh("5be7b3bbe7bb9f5d20e69687e4bbb6e4bf9de5ad98e5a4b1e8b4a5"));
+            reply->deleteLater();
+            return;
+        }
+        file.write(reply->readAll());
+        file.close();
+        reply->deleteLater();
+        appendChatLine(zh("5be7b3bbe7bb9f5d20e69687e4bbb6e4b88be8bdbde5ae8ce68890"));
+    });
+}
 void MeetingWindow::onFilesLoaded(const ApiError &error, const QList<MeetingFile> &files)
 {
     m_fileList->clear();
+    m_files = files;
     if (!error.ok()) {
         m_fileList->addItem(error.message);
         return;

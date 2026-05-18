@@ -11,7 +11,8 @@ InMemoryDatabase::InMemoryDatabase()
       m_nextVoteId(1),
       m_nextVoteOptionId(1),
       m_nextMinutesId(1),
-      m_nextTodoId(1)
+      m_nextTodoId(1),
+      m_nextLogId(1)
 {
         createUser("admin", "admin123", "Admin", "admin@example.com");
 }
@@ -84,7 +85,8 @@ std::vector<User> InMemoryDatabase::listUsers() const
 Meeting InMemoryDatabase::createMeeting(const std::string &title,
                                         const std::string &passwordHash,
                                         bool waitingRoomEnabled,
-                                        long long creatorId)
+                                        long long creatorId,
+                                        const std::string &scheduledStartTime)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     Meeting meeting;
@@ -97,6 +99,7 @@ Meeting InMemoryDatabase::createMeeting(const std::string &title,
     meeting.locked = false;
     meeting.waitingRoomEnabled = waitingRoomEnabled;
     meeting.passwordHash = passwordHash;
+    meeting.scheduledStartTime = scheduledStartTime;
     meeting.createdAt = std::time(0);
     m_meetings[meeting.id] = meeting;
     m_meetingByNo[meeting.meetingNo] = meeting.id;
@@ -300,7 +303,8 @@ MeetingFileRecord InMemoryDatabase::addFile(long long meetingId,
                                             const std::string &uploaderName,
                                             const std::string &fileName,
                                             long long fileSize,
-                                            const std::string &fileType)
+                                            const std::string &fileType,
+                                            const std::string &storagePath)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     MeetingFileRecord file;
@@ -496,6 +500,30 @@ std::vector<MeetingTodo> InMemoryDatabase::listTodos(long long meetingId) const
     return todos;
 }
 
+OperationLog InMemoryDatabase::addOperationLog(long long userId,
+                                               const std::string &action,
+                                               const std::string &targetType,
+                                               long long targetId,
+                                               const std::string &detail)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    OperationLog log;
+    log.id = m_nextLogId++;
+    log.userId = userId;
+    log.action = action;
+    log.targetType = targetType;
+    log.targetId = targetId;
+    log.detail = detail;
+    log.createdAt = std::time(0);
+    m_operationLogs.push_back(log);
+    return log;
+}
+
+std::vector<OperationLog> InMemoryDatabase::listOperationLogs() const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_operationLogs;
+}
 bool InMemoryDatabase::updateTodo(long long todoId,
                                   const std::string &title,
                                   long long assigneeId,
@@ -522,4 +550,3 @@ std::string InMemoryDatabase::generateMeetingNo()
     oss << (800000 + m_nextMeetingId);
     return oss.str();
 }
-

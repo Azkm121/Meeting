@@ -16,6 +16,7 @@ public:
     void listOnlineUsers();
     void listActiveMeetings();
     void getSystemStatus();
+    void listOperationLogs();
 
 signals:
     void rawJsonLoaded(const ApiError &error, const QJsonObject &data);

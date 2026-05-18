@@ -34,6 +34,17 @@ void AdminService::listActiveMeetings()
     });
 }
 
+void AdminService::listOperationLogs()
+{
+    QNetworkReply *reply = m_client->get("/admin/operation-logs");
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        QJsonObject data;
+        ApiError error;
+        ApiHttpClient::parseResponse(reply, &data, &error);
+        emit rawJsonLoaded(error, data);
+        reply->deleteLater();
+    });
+}
 void AdminService::getSystemStatus()
 {
     QNetworkReply *reply = m_client->get("/admin/system-status");

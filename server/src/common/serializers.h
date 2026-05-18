@@ -17,6 +17,6 @@ std::string voteResultToJson(const Vote &vote);
 std::string minutesToJson(const MeetingMinutes &minutes);
 std::string todoToJson(const MeetingTodo &todo);
 std::string waitingRoomEntryToJson(const WaitingRoomEntry &entry);
+std::string operationLogToJson(const OperationLog &log);
 
 #endif
-

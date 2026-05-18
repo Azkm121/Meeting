@@ -59,8 +59,10 @@ private slots:
     void lockMeeting();
     void endMeeting();
     void saveMinutes();
+    void exportMinutes();
     void refreshFiles();
     void uploadFile();
+    void downloadSelectedFile();
     void onFilesLoaded(const ApiError &error, const QList<MeetingFile> &files);
     void onFileUploaded(const ApiError &error, const MeetingFile &file);
     void refreshVotes();
@@ -106,6 +108,7 @@ private:
     QLineEdit *m_voteTitleEdit;
     QLineEdit *m_voteOptionsEdit;
     QLineEdit *m_todoTitleEdit;
+    QList<MeetingFile> m_files;
     QCameraViewfinder *m_videoViewfinder;
     QTimer *m_monitorTimer;
 };

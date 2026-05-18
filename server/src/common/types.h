@@ -27,6 +27,7 @@ struct Meeting
     bool locked;
     bool waitingRoomEnabled;
     std::string passwordHash;
+    std::string scheduledStartTime;
     std::time_t createdAt;
 };
 
@@ -63,6 +64,7 @@ struct MeetingFileRecord
     long long fileSize;
     std::string fileType;
     std::string md5;
+    std::string storagePath;
     std::time_t createdAt;
 };
 
@@ -114,6 +116,17 @@ struct MeetingTodo
     std::time_t createdAt;
 };
 
+
+struct OperationLog
+{
+    long long id;
+    long long userId;
+    std::string action;
+    std::string targetType;
+    long long targetId;
+    std::string detail;
+    std::time_t createdAt;
+};
 struct WaitingRoomEntry
 {
     long long meetingId;
@@ -124,4 +137,3 @@ struct WaitingRoomEntry
 };
 
 #endif
-
