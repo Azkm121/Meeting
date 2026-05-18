@@ -110,6 +110,18 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     QPushButton *refreshMembersButton = new QPushButton(zh("e588b7e696b0e68890e59198"), this);
     memberLayout->addWidget(m_memberList);
     memberLayout->addWidget(refreshMembersButton);
+    memberLayout->addWidget(new QLabel(zh("e7ad89e58099e5aea4"), this));
+    m_waitingList = new QListWidget(this);
+    QPushButton *refreshWaitingButton = new QPushButton(zh("e588b7e696b0e7ad89e58099e5aea4"), this);
+    QPushButton *approveWaitingButton = new QPushButton(zh("e689b9e58786e585a5e4bc9a"), this);
+    QPushButton *rejectWaitingButton = new QPushButton(zh("e68b92e7bb9de585a5e4bc9a"), this);
+    refreshWaitingButton->setEnabled(isHostLike());
+    approveWaitingButton->setEnabled(isHostLike());
+    rejectWaitingButton->setEnabled(isHostLike());
+    memberLayout->addWidget(m_waitingList);
+    memberLayout->addWidget(refreshWaitingButton);
+    memberLayout->addWidget(approveWaitingButton);
+    memberLayout->addWidget(rejectWaitingButton);
     tabs->addTab(memberTab, zh("e68890e59198"));
 
     QWidget *chatTab = new QWidget(this);
@@ -194,6 +206,9 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     endButton->setEnabled(isHostLike());
 
     connect(refreshMembersButton, SIGNAL(clicked()), this, SLOT(refreshMembers()));
+    connect(refreshWaitingButton, SIGNAL(clicked()), this, SLOT(refreshWaitingRoom()));
+    connect(approveWaitingButton, SIGNAL(clicked()), this, SLOT(approveSelectedWaitingMember()));
+    connect(rejectWaitingButton, SIGNAL(clicked()), this, SLOT(rejectSelectedWaitingMember()));
     connect(sendButton, SIGNAL(clicked()), this, SLOT(sendChat()));
     connect(m_chatEdit, SIGNAL(returnPressed()), this, SLOT(sendChat()));
     connect(audioButton, SIGNAL(clicked()), this, SLOT(toggleAudio()));
@@ -214,6 +229,10 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
             this, SLOT(onMembersLoaded(ApiError,QList<MeetingMember>)));
     connect(m_chatService, SIGNAL(messagesLoaded(ApiError,QList<ChatMessage>)),
             this, SLOT(onMessagesLoaded(ApiError,QList<ChatMessage>)));
+    connect(m_memberService, SIGNAL(waitingRoomLoaded(ApiError,QList<MeetingMember>)),
+            this, SLOT(onWaitingRoomLoaded(ApiError,QList<MeetingMember>)));
+    connect(m_memberService, SIGNAL(operationFinished(ApiError)),
+            this, SLOT(onMemberOperationFinished(ApiError)));
     connect(m_chatService, SIGNAL(messageSent(ApiError,ChatMessage)),
             this, SLOT(onMessageSent(ApiError,ChatMessage)));
     connect(m_signalingClient, SIGNAL(eventReceived(QString,QJsonObject)),
@@ -242,6 +261,7 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
 
     m_chatService->listMessages(m_joinResult.meeting.summary.id);
     refreshMembers();
+    refreshWaitingRoom();
     refreshFiles();
     refreshVotes();
     refreshTodos();
@@ -284,6 +304,66 @@ void MeetingWindow::onMembersLoaded(const ApiError &error, const QList<MeetingMe
                                        member.audioMuted ? zh("e585b3") : zh("e5bc80"),
                                        member.videoMuted ? zh("e585b3") : zh("e5bc80")));
     }
+}
+
+void MeetingWindow::refreshWaitingRoom()
+{
+    if (isHostLike()) {
+        m_memberService->listWaitingRoom(m_joinResult.meeting.summary.id);
+    }
+}
+
+void MeetingWindow::approveSelectedWaitingMember()
+{
+    reviewSelectedWaitingMember(true);
+}
+
+void MeetingWindow::rejectSelectedWaitingMember()
+{
+    reviewSelectedWaitingMember(false);
+}
+
+void MeetingWindow::reviewSelectedWaitingMember(bool approved)
+{
+    QListWidgetItem *item = m_waitingList->currentItem();
+    if (!item) {
+        appendChatLine(zh("5be7b3bbe7bb9f5d20e8afb7e98089e68ba9e7ad89e58099e5aea4e68890e59198"));
+        return;
+    }
+    const qint64 userId = item->data(Qt::UserRole).toLongLong();
+    if (userId > 0) {
+        m_memberService->approveWaitingMember(m_joinResult.meeting.summary.id, userId, approved, QString());
+    }
+}
+
+void MeetingWindow::onWaitingRoomLoaded(const ApiError &error, const QList<MeetingMember> &members)
+{
+    m_waitingList->clear();
+    if (!error.ok()) {
+        m_waitingList->addItem(error.message);
+        return;
+    }
+    if (members.isEmpty()) {
+        m_waitingList->addItem(zh("e69a82e697a0e5be85e5aea1e689b9e68890e59198"));
+        return;
+    }
+    for (int i = 0; i < members.size(); ++i) {
+        const MeetingMember member = members.at(i);
+        QListWidgetItem *item = new QListWidgetItem(QStringLiteral("%1  #%2").arg(member.nickname).arg(member.userId));
+        item->setData(Qt::UserRole, member.userId);
+        m_waitingList->addItem(item);
+    }
+}
+
+void MeetingWindow::onMemberOperationFinished(const ApiError &error)
+{
+    if (!error.ok()) {
+        appendChatLine(error.message);
+        return;
+    }
+    appendChatLine(zh("5be7b3bbe7bb9f5d20e5aea1e689b9e5b7b2e5a484e79086"));
+    refreshMembers();
+    refreshWaitingRoom();
 }
 
 void MeetingWindow::onMessagesLoaded(const ApiError &error, const QList<ChatMessage> &messages)
@@ -533,5 +613,3 @@ bool MeetingWindow::isHostLike() const
         || m_joinResult.selfMember.role == "co_host"
         || m_joinResult.selfMember.role == "admin";
 }
-
-

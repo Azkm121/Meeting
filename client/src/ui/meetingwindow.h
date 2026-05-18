@@ -45,6 +45,11 @@ protected:
 private slots:
     void refreshMembers();
     void onMembersLoaded(const ApiError &error, const QList<MeetingMember> &members);
+    void refreshWaitingRoom();
+    void approveSelectedWaitingMember();
+    void rejectSelectedWaitingMember();
+    void onWaitingRoomLoaded(const ApiError &error, const QList<MeetingMember> &members);
+    void onMemberOperationFinished(const ApiError &error);
     void onMessagesLoaded(const ApiError &error, const QList<ChatMessage> &messages);
     void onMessageSent(const ApiError &error, const ChatMessage &message);
     void sendChat();
@@ -71,6 +76,7 @@ private slots:
 
 private:
     void appendChatLine(const QString &line);
+    void reviewSelectedWaitingMember(bool approved);
     bool isHostLike() const;
 
 private:
@@ -89,6 +95,7 @@ private:
     QLabel *m_titleLabel;
     QLabel *m_mediaStatusLabel;
     QListWidget *m_memberList;
+    QListWidget *m_waitingList;
     QTextEdit *m_chatView;
     QLineEdit *m_chatEdit;
     QTextEdit *m_minutesEdit;
@@ -104,4 +111,3 @@ private:
 };
 
 #endif
-

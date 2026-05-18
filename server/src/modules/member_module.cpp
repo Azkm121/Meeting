@@ -38,16 +38,21 @@ void MemberModule::registerRoutes(Router *router)
         response.body = ApiResponse::success(json::array(items));
         return response;
     });
-    router->add("POST", "/meetings/{meeting_id}/waiting-room/{user_id}/approve", [this](const HttpRequest &, const std::map<std::string, std::string> &p) {
+    router->add("POST", "/meetings/{meeting_id}/waiting-room/{user_id}/approve", [this](const HttpRequest &req, const std::map<std::string, std::string> &p) {
         const long long meetingId = std::atoll(p.at("meeting_id").c_str());
         const long long userId = std::atoll(p.at("user_id").c_str());
+        std::map<std::string, std::string> body = json::parseFlatObject(req.body);
+        const bool approved = body.find("approved") == body.end() || body["approved"] == "true";
         WaitingRoomEntry entry;
         HttpResponse response;
         if (!m_db->approveWaitingRoomEntry(meetingId, userId, &entry)) {
             response.body = ApiResponse::error(20001, "waiting user not found");
             return response;
         }
-        m_db->upsertMember(meetingId, userId, entry.nickname, "member", "online");
+        entry.status = approved ? "approved" : "rejected";
+        if (approved) {
+            m_db->upsertMember(meetingId, userId, entry.nickname, "member", "online");
+        }
         response.body = ApiResponse::success(waitingRoomEntryToJson(entry));
         return response;
     });
@@ -121,4 +126,3 @@ HttpResponse MemberModule::transferHost(long long meetingId, long long targetUse
     response.body = ApiResponse::success();
     return response;
 }
-
