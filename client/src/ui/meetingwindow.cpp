@@ -6,6 +6,7 @@
 #include <QFileDialog>
 #include <QFile>
 #include <QNetworkReply>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -16,6 +17,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QSplitter>
 #include <QStringList>
 #include <QTabWidget>
@@ -82,7 +84,8 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
       m_voteOptionsEdit(0),
       m_todoTitleEdit(0),
       m_videoViewfinder(0),
-      m_remoteVideoLabel(0),
+      m_remoteVideoGridWidget(0),
+      m_remoteVideoGrid(0),
       m_screenShareLabel(0),
       m_monitorTimer(0)
 {
@@ -108,11 +111,15 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     m_videoViewfinder->setStyleSheet(QStringLiteral("background:#20242a;border-radius:4px;"));
     leftLayout->addWidget(m_videoViewfinder);
 
-    m_remoteVideoLabel = new QLabel(zh("e8bf9ce7a88be8a786e9a291e7ad89e5be85e4b8ad"), this);
-    m_remoteVideoLabel->setMinimumSize(240, 135);
-    m_remoteVideoLabel->setAlignment(Qt::AlignCenter);
-    m_remoteVideoLabel->setStyleSheet(QStringLiteral("background:#111827;color:#d1d5db;border-radius:4px;"));
-    leftLayout->addWidget(m_remoteVideoLabel);
+    m_remoteVideoGridWidget = new QWidget(this);
+    m_remoteVideoGridWidget->setMinimumSize(360, 210);
+    m_remoteVideoGridWidget->setStyleSheet(QStringLiteral("background:#0b1120;border-radius:4px;"));
+    m_remoteVideoGrid = new QGridLayout(m_remoteVideoGridWidget);
+    m_remoteVideoGrid->setContentsMargins(6, 6, 6, 6);
+    m_remoteVideoGrid->setSpacing(6);
+    QLabel *emptyRemoteVideoLabel = ensureRemoteVideoTile(0);
+    emptyRemoteVideoLabel->setText(zh("e8bf9ce7a88be8a786e9a291e7ad89e5be85e4b8ad"));
+    leftLayout->addWidget(m_remoteVideoGridWidget);
 
     m_screenShareLabel = new QLabel(zh("e5b18fe5b995e585b1e4baabe7ad89e5be85e4b8ad"), this);
     m_screenShareLabel->setMinimumSize(360, 200);
@@ -329,7 +336,20 @@ void MeetingWindow::closeEvent(QCloseEvent *event)
     m_meetingService->leaveMeeting(m_joinResult.meeting.summary.id);
     QMainWindow::closeEvent(event);
 }
-
+void MeetingWindow::resizeEvent(QResizeEvent *event)
+{
+    QMainWindow::resizeEvent(event);
+    QMap<qint64, QImage>::const_iterator it;
+    for (it = m_remoteVideoFrames.constBegin(); it != m_remoteVideoFrames.constEnd(); ++it) {
+        renderRemoteVideoTile(it.key());
+    }
+    if (m_screenShareLabel && !m_screenShareFrames.isEmpty()) {
+        const QImage image = m_screenShareFrames.constBegin().value();
+        m_screenShareLabel->setPixmap(QPixmap::fromImage(image).scaled(m_screenShareLabel->size(),
+                                                                       Qt::KeepAspectRatio,
+                                                                       Qt::SmoothTransformation));
+    }
+}
 void MeetingWindow::updateMediaButtons()
 {
     if (m_audioButton) {
@@ -573,21 +593,93 @@ void MeetingWindow::onRemoteVideoFrame(qint64 userId, const QImage &image, bool 
     if (image.isNull()) {
         return;
     }
-    QLabel *target = screenShare ? m_screenShareLabel : m_remoteVideoLabel;
-    if (!target) {
+    if (screenShare) {
+        if (!m_screenShareLabel) {
+            return;
+        }
+        m_screenShareFrames[userId] = image;
+        const QPixmap pixmap = QPixmap::fromImage(image).scaled(m_screenShareLabel->size(),
+                                                               Qt::KeepAspectRatio,
+                                                               Qt::SmoothTransformation);
+        m_screenShareLabel->setPixmap(pixmap);
+        m_screenShareLabel->setToolTip(zh("e5b18fe5b995e585b1e4baabe794a8e688b7efbc9a2531").arg(userId));
         return;
     }
-    if (screenShare) {
-        m_screenShareFrames[userId] = image;
-    } else {
-        m_remoteVideoFrames[userId] = image;
+
+    if (m_remoteVideoLabels.contains(0)) {
+        QLabel *emptyTile = m_remoteVideoLabels.take(0);
+        m_remoteVideoGrid->removeWidget(emptyTile);
+        emptyTile->deleteLater();
     }
-    const QPixmap pixmap = QPixmap::fromImage(image).scaled(target->size(),
-                                                           Qt::KeepAspectRatio,
-                                                           Qt::SmoothTransformation);
-    target->setPixmap(pixmap);
-    target->setToolTip((screenShare ? zh("e5b18fe5b995e585b1e4baabe794a8e688b7efbc9a2531") : zh("e8bf9ce7a88be794a8e688b7efbc9a2531")).arg(userId));
+    m_remoteVideoFrames[userId] = image;
+    ensureRemoteVideoTile(userId);
+    refreshRemoteVideoGrid();
+    renderRemoteVideoTile(userId);
 }
+
+QLabel *MeetingWindow::ensureRemoteVideoTile(qint64 userId)
+{
+    if (m_remoteVideoLabels.contains(userId)) {
+        return m_remoteVideoLabels.value(userId);
+    }
+    QLabel *label = new QLabel(m_remoteVideoGridWidget);
+    label->setMinimumSize(160, 90);
+    label->setAlignment(Qt::AlignCenter);
+    label->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    label->setStyleSheet(QStringLiteral("background:#111827;color:#d1d5db;border-radius:4px;"));
+    label->setText(userId == 0 ? zh("e8bf9ce7a88be8a786e9a291e7ad89e5be85e4b8ad") : zh("e8bf9ce7a88be794a8e688b7efbc9a2531").arg(userId));
+    label->setToolTip(label->text());
+    m_remoteVideoLabels.insert(userId, label);
+    refreshRemoteVideoGrid();
+    return label;
+}
+
+void MeetingWindow::refreshRemoteVideoGrid()
+{
+    if (!m_remoteVideoGrid) {
+        return;
+    }
+    while (QLayoutItem *item = m_remoteVideoGrid->takeAt(0)) {
+        Q_UNUSED(item);
+    }
+
+    QList<qint64> ids = m_remoteVideoLabels.keys();
+    if (ids.removeAll(0) > 0 && ids.isEmpty()) {
+        ids.append(0);
+    }
+    const int count = ids.size();
+    int columns = 1;
+    if (count > 1 && count <= 4) {
+        columns = 2;
+    } else if (count > 4) {
+        columns = 3;
+    }
+
+    for (int i = 0; i < ids.size(); ++i) {
+        QLabel *label = m_remoteVideoLabels.value(ids.at(i));
+        if (!label) {
+            continue;
+        }
+        m_remoteVideoGrid->addWidget(label, i / columns, i % columns);
+    }
+    for (int i = 0; i < ids.size(); ++i) {
+        renderRemoteVideoTile(ids.at(i));
+    }
+}
+
+void MeetingWindow::renderRemoteVideoTile(qint64 userId)
+{
+    QLabel *label = m_remoteVideoLabels.value(userId, 0);
+    if (!label || !m_remoteVideoFrames.contains(userId)) {
+        return;
+    }
+    const QImage image = m_remoteVideoFrames.value(userId);
+    label->setPixmap(QPixmap::fromImage(image).scaled(label->size(),
+                                                      Qt::KeepAspectRatio,
+                                                      Qt::SmoothTransformation));
+    label->setToolTip(zh("e8bf9ce7a88be794a8e688b7efbc9a2531").arg(userId));
+}
+
 void MeetingWindow::sendHeartbeatAndQuality()
 {
     const qint64 meetingId = m_joinResult.meeting.summary.id;

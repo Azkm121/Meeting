@@ -19,10 +19,13 @@ class QListWidget;
 class QTextEdit;
 class QLineEdit;
 class QLabel;
+class QGridLayout;
 class QTimer;
 class QPushButton;
 class QCameraViewfinder;
 class QImage;
+class QResizeEvent;
+class QWidget;
 
 class MeetingWindow : public QMainWindow
 {
@@ -44,6 +47,7 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *event);
+    void resizeEvent(QResizeEvent *event);
 
 private slots:
     void refreshMembers();
@@ -85,6 +89,9 @@ private:
     void appendChatLine(const QString &line);
     void updateMediaButtons();
     void reviewSelectedWaitingMember(bool approved);
+    QLabel *ensureRemoteVideoTile(qint64 userId);
+    void refreshRemoteVideoGrid();
+    void renderRemoteVideoTile(qint64 userId);
     bool isHostLike() const;
 
 private:
@@ -119,8 +126,10 @@ private:
     QLineEdit *m_todoTitleEdit;
     QList<MeetingFile> m_files;
     QCameraViewfinder *m_videoViewfinder;
-    QLabel *m_remoteVideoLabel;
+    QWidget *m_remoteVideoGridWidget;
+    QGridLayout *m_remoteVideoGrid;
     QLabel *m_screenShareLabel;
+    QMap<qint64, QLabel *> m_remoteVideoLabels;
     QMap<qint64, QImage> m_remoteVideoFrames;
     QMap<qint64, QImage> m_screenShareFrames;
     QTimer *m_monitorTimer;
