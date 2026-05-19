@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPixmap>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -64,6 +65,7 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
       m_signalingClient(signalingClient),
       m_mediaClient(mediaClient),
       m_videoViewfinder(0),
+      m_remoteVideoLabel(0),
       m_monitorTimer(0)
 {
     setWindowTitle(QStringLiteral("VisionCloud Meet - Meeting"));
@@ -87,6 +89,12 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     m_videoViewfinder->setMinimumSize(600, 360);
     m_videoViewfinder->setStyleSheet(QStringLiteral("background:#20242a;border-radius:4px;"));
     leftLayout->addWidget(m_videoViewfinder);
+
+    m_remoteVideoLabel = new QLabel(zh("e8bf9ce7a88be8a786e9a291e7ad89e5be85e4b8ad"), this);
+    m_remoteVideoLabel->setMinimumSize(240, 135);
+    m_remoteVideoLabel->setAlignment(Qt::AlignCenter);
+    m_remoteVideoLabel->setStyleSheet(QStringLiteral("background:#111827;color:#d1d5db;border-radius:4px;"));
+    leftLayout->addWidget(m_remoteVideoLabel);
 
     m_mediaStatusLabel = new QLabel(zh("e5aa92e4bd93e78ab6e68081efbc9ae5889de5a78be58c96e4b8ad"), this);
     leftLayout->addWidget(m_mediaStatusLabel);
@@ -247,6 +255,8 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
             this, SLOT(onSignalEvent(QString,QJsonObject)));
     connect(m_mediaClient, SIGNAL(statusMessage(QString)),
             this, SLOT(onMediaStatus(QString)));
+    connect(m_mediaClient, SIGNAL(remoteVideoFrameReceived(qint64,QImage)),
+            this, SLOT(onRemoteVideoFrame(qint64,QImage)));
     connect(m_fileService, SIGNAL(filesLoaded(ApiError,QList<MeetingFile>)),
             this, SLOT(onFilesLoaded(ApiError,QList<MeetingFile>)));
     connect(m_fileService, SIGNAL(fileUploaded(ApiError,MeetingFile)),
@@ -500,6 +510,18 @@ void MeetingWindow::onMediaStatus(const QString &message)
     m_mediaStatusLabel->setText(zh("e5aa92e4bd93e78ab6e68081efbc9a2531").arg(message));
 }
 
+void MeetingWindow::onRemoteVideoFrame(qint64 userId, const QImage &image)
+{
+    if (image.isNull() || !m_remoteVideoLabel) {
+        return;
+    }
+    m_remoteVideoFrames[userId] = image;
+    const QPixmap pixmap = QPixmap::fromImage(image).scaled(m_remoteVideoLabel->size(),
+                                                           Qt::KeepAspectRatio,
+                                                           Qt::SmoothTransformation);
+    m_remoteVideoLabel->setPixmap(pixmap);
+    m_remoteVideoLabel->setToolTip(zh("e8bf9ce7a88be794a8e688b7efbc9a2531").arg(userId));
+}
 void MeetingWindow::sendHeartbeatAndQuality()
 {
     const qint64 meetingId = m_joinResult.meeting.summary.id;
@@ -685,3 +707,5 @@ bool MeetingWindow::isHostLike() const
         || m_joinResult.selfMember.role == "co_host"
         || m_joinResult.selfMember.role == "admin";
 }
+
+

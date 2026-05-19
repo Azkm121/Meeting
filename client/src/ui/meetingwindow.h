@@ -2,6 +2,7 @@
 #define MEETINGWINDOW_H
 
 #include <QMainWindow>
+#include <QMap>
 #include "apitypes.h"
 
 class UserSession;
@@ -20,6 +21,7 @@ class QLineEdit;
 class QLabel;
 class QTimer;
 class QCameraViewfinder;
+class QImage;
 
 class MeetingWindow : public QMainWindow
 {
@@ -74,6 +76,7 @@ private slots:
     void onMinutesRawJson(const ApiError &error, const QJsonObject &data);
     void onSignalEvent(const QString &type, const QJsonObject &body);
     void onMediaStatus(const QString &message);
+    void onRemoteVideoFrame(qint64 userId, const QImage &image);
     void sendHeartbeatAndQuality();
 
 private:
@@ -110,7 +113,10 @@ private:
     QLineEdit *m_todoTitleEdit;
     QList<MeetingFile> m_files;
     QCameraViewfinder *m_videoViewfinder;
+    QLabel *m_remoteVideoLabel;
+    QMap<qint64, QImage> m_remoteVideoFrames;
     QTimer *m_monitorTimer;
 };
 
 #endif
+

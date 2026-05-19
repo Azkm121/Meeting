@@ -3,7 +3,11 @@
 
 #include <QObject>
 #include <QAudioFormat>
+#include <QByteArray>
 #include <QHostAddress>
+#include <QImage>
+#include <QList>
+#include <QMap>
 #include "apitypes.h"
 
 class QAudioInput;
@@ -13,6 +17,8 @@ class QCameraViewfinder;
 class QIODevice;
 class QTimer;
 class QUdpSocket;
+class QVideoFrame;
+class QVideoProbe;
 
 class MediaClient : public QObject
 {
@@ -34,9 +40,18 @@ public:
 signals:
     void connectedChanged(bool connected);
     void localMediaStateChanged(bool audioEnabled, bool videoEnabled);
+    void remoteVideoFrameReceived(qint64 userId, const QImage &image);
     void statusMessage(const QString &message);
 
 private:
+    struct VideoFrameAssembly
+    {
+        int chunkCount;
+        int receivedCount;
+        QList<QByteArray> chunks;
+        qint64 updatedAtMs;
+    };
+
     void startAudioInput();
     void stopAudioInput();
     void startAudioOutput();
@@ -45,10 +60,15 @@ private:
     void stopCamera();
     void sendMediaStatePacket();
     void sendAudioPacket(const QByteArray &pcm);
+    void sendVideoPacket(const QByteArray &jpeg);
+    void handleAudioFrame(const QJsonObject &packet);
+    void handleVideoFrame(const QJsonObject &packet);
+    void cleanupVideoAssemblies(qint64 nowMs);
 
 private slots:
     void sendKeepAlive();
     void onAudioInputReady();
+    void onVideoFrameProbed(const QVideoFrame &frame);
     void readPendingDatagrams();
 
 private:
@@ -61,6 +81,7 @@ private:
     bool m_videoEnabled;
     QCameraViewfinder *m_viewfinder;
     QCamera *m_camera;
+    QVideoProbe *m_videoProbe;
     QAudioFormat m_audioFormat;
     QAudioInput *m_audioInput;
     QIODevice *m_audioDevice;
@@ -69,6 +90,9 @@ private:
     QUdpSocket *m_udpSocket;
     QTimer *m_keepAliveTimer;
     quint32 m_audioSequence;
+    quint32 m_videoSequence;
+    qint64 m_lastVideoSentMs;
+    QMap<QString, VideoFrameAssembly> m_videoAssemblies;
 };
 
 #endif

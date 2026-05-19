@@ -74,7 +74,7 @@ void MediaServer::stop()
 
 void MediaServer::loop(int fd)
 {
-    char buffer[1500];
+    char buffer[4096];
     while (m_running) {
         sockaddr_in peer;
         std::memset(&peer, 0, sizeof(peer));
@@ -147,3 +147,4 @@ void MediaServer::forwardToMeetingPeers(int fd,
                  sizeof(peers[i]));
     }
 }
+

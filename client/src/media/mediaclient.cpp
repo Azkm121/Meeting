@@ -4,14 +4,19 @@
 #include <QAudioFormat>
 #include <QAudioInput>
 #include <QAudioOutput>
+#include <QBuffer>
 #include <QByteArray>
 #include <QCamera>
 #include <QCameraInfo>
 #include <QCameraViewfinder>
+#include <QDateTime>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTimer>
 #include <QUdpSocket>
+#include <QVideoFrame>
+#include <QVideoProbe>
 
 namespace {
 QString zh(const char *hex)
@@ -30,6 +35,22 @@ QAudioFormat defaultPcmFormat()
     format.setSampleType(QAudioFormat::SignedInt);
     return format;
 }
+
+QImage videoFrameToImage(const QVideoFrame &sourceFrame)
+{
+    QVideoFrame frame(sourceFrame);
+    if (!frame.map(QAbstractVideoBuffer::ReadOnly)) {
+        return QImage();
+    }
+
+    QImage::Format imageFormat = QVideoFrame::imageFormatFromPixelFormat(frame.pixelFormat());
+    QImage image;
+    if (imageFormat != QImage::Format_Invalid) {
+        image = QImage(frame.bits(), frame.width(), frame.height(), frame.bytesPerLine(), imageFormat).copy();
+    }
+    frame.unmap();
+    return image;
+}
 }
 
 MediaClient::MediaClient(QObject *parent)
@@ -41,6 +62,7 @@ MediaClient::MediaClient(QObject *parent)
       m_videoEnabled(false),
       m_viewfinder(0),
       m_camera(0),
+      m_videoProbe(0),
       m_audioFormat(defaultPcmFormat()),
       m_audioInput(0),
       m_audioDevice(0),
@@ -48,7 +70,9 @@ MediaClient::MediaClient(QObject *parent)
       m_audioOutputDevice(0),
       m_udpSocket(new QUdpSocket(this)),
       m_keepAliveTimer(new QTimer(this)),
-      m_audioSequence(0)
+      m_audioSequence(0),
+      m_videoSequence(0),
+      m_lastVideoSentMs(0)
 {
     m_keepAliveTimer->setInterval(3000);
     connect(m_keepAliveTimer, SIGNAL(timeout()), this, SLOT(sendKeepAlive()));
@@ -256,12 +280,22 @@ void MediaClient::startCamera()
 
     m_camera = new QCamera(cameras.first(), this);
     m_camera->setViewfinder(m_viewfinder);
+    m_videoProbe = new QVideoProbe(this);
+    if (m_videoProbe->setSource(m_camera)) {
+        connect(m_videoProbe, SIGNAL(videoFrameProbed(QVideoFrame)), this, SLOT(onVideoFrameProbed(QVideoFrame)));
+    } else {
+        emit statusMessage(zh("e8a786e9a291e98787e99b86e68ea2e6b58be5a4b1e8b4a5efbc8ce4bb85e69cace59cb0e9a284e8a788"));
+    }
     m_camera->start();
     emit statusMessage(zh("e69184e5838fe5a4b4e5b7b2e68993e5bc80"));
 }
 
 void MediaClient::stopCamera()
 {
+    if (m_videoProbe) {
+        m_videoProbe->deleteLater();
+        m_videoProbe = 0;
+    }
     if (!m_camera) {
         return;
     }
@@ -309,6 +343,33 @@ void MediaClient::sendAudioPacket(const QByteArray &pcm)
     m_udpSocket->writeDatagram(bytes, m_mediaAddress, static_cast<quint16>(m_endpoint.port));
 }
 
+void MediaClient::sendVideoPacket(const QByteArray &jpeg)
+{
+    if (!m_connected || !m_videoEnabled || jpeg.isEmpty() || m_mediaAddress.isNull()) {
+        return;
+    }
+
+    const int chunkBytes = 900;
+    const int chunkCount = (jpeg.size() + chunkBytes - 1) / chunkBytes;
+    const int frameId = static_cast<int>(++m_videoSequence);
+    for (int i = 0; i < chunkCount; ++i) {
+        const QByteArray chunk = jpeg.mid(i * chunkBytes, chunkBytes);
+        QJsonObject packet;
+        packet.insert("type", QStringLiteral("video_frame"));
+        packet.insert("meeting_id", QString::number(m_meetingId));
+        packet.insert("user_id", QString::number(m_userId));
+        packet.insert("seq", frameId);
+        packet.insert("chunk_index", i);
+        packet.insert("chunk_count", chunkCount);
+        packet.insert("codec", QStringLiteral("jpeg"));
+        packet.insert("width", 320);
+        packet.insert("height", 180);
+        packet.insert("payload", QString::fromLatin1(chunk.toBase64()));
+        const QByteArray bytes = QJsonDocument(packet).toJson(QJsonDocument::Compact);
+        m_udpSocket->writeDatagram(bytes, m_mediaAddress, static_cast<quint16>(m_endpoint.port));
+    }
+}
+
 void MediaClient::sendKeepAlive()
 {
     sendMediaStatePacket();
@@ -323,6 +384,26 @@ void MediaClient::onAudioInputReady()
     while (m_audioDevice->bytesAvailable() >= maxPayloadBytes) {
         sendAudioPacket(m_audioDevice->read(maxPayloadBytes));
     }
+}
+
+void MediaClient::onVideoFrameProbed(const QVideoFrame &frame)
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (now - m_lastVideoSentMs < 200) {
+        return;
+    }
+    m_lastVideoSentMs = now;
+
+    QImage image = videoFrameToImage(frame);
+    if (image.isNull()) {
+        return;
+    }
+    image = image.convertToFormat(QImage::Format_RGB888).scaled(320, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    QByteArray jpeg;
+    QBuffer buffer(&jpeg);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "JPG", 45);
+    sendVideoPacket(jpeg);
 }
 
 void MediaClient::readPendingDatagrams()
@@ -340,24 +421,99 @@ void MediaClient::readPendingDatagrams()
             continue;
         }
         const QJsonObject packet = doc.object();
-        if (packet.value("type").toString() != QStringLiteral("audio_frame")) {
-            continue;
-        }
         if (packet.value("meeting_id").toString().toLongLong() != m_meetingId) {
             continue;
         }
         if (packet.value("user_id").toString().toLongLong() == m_userId) {
             continue;
         }
-        if (!m_audioOutputDevice) {
-            startAudioOutput();
+
+        const QString type = packet.value("type").toString();
+        if (type == QStringLiteral("audio_frame")) {
+            handleAudioFrame(packet);
+        } else if (type == QStringLiteral("video_frame")) {
+            handleVideoFrame(packet);
         }
-        if (!m_audioOutputDevice) {
-            continue;
+    }
+}
+
+void MediaClient::handleAudioFrame(const QJsonObject &packet)
+{
+    if (!m_audioOutputDevice) {
+        startAudioOutput();
+    }
+    if (!m_audioOutputDevice) {
+        return;
+    }
+    const QByteArray pcm = QByteArray::fromBase64(packet.value("payload").toString().toLatin1());
+    if (!pcm.isEmpty()) {
+        m_audioOutputDevice->write(pcm);
+    }
+}
+
+void MediaClient::handleVideoFrame(const QJsonObject &packet)
+{
+    const qint64 senderId = packet.value("user_id").toString().toLongLong();
+    const int seq = packet.value("seq").toInt();
+    const int chunkIndex = packet.value("chunk_index").toInt();
+    const int chunkCount = packet.value("chunk_count").toInt();
+    if (senderId <= 0 || seq <= 0 || chunkIndex < 0 || chunkCount <= 0 || chunkIndex >= chunkCount || chunkCount > 64) {
+        return;
+    }
+
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    cleanupVideoAssemblies(now);
+
+    const QString key = QStringLiteral("%1:%2").arg(senderId).arg(seq);
+    if (!m_videoAssemblies.contains(key)) {
+        VideoFrameAssembly assembly;
+        assembly.chunkCount = chunkCount;
+        assembly.receivedCount = 0;
+        assembly.chunks = QList<QByteArray>();
+        for (int i = 0; i < chunkCount; ++i) {
+            assembly.chunks.append(QByteArray());
         }
-        const QByteArray pcm = QByteArray::fromBase64(packet.value("payload").toString().toLatin1());
-        if (!pcm.isEmpty()) {
-            m_audioOutputDevice->write(pcm);
+        assembly.updatedAtMs = now;
+        m_videoAssemblies.insert(key, assembly);
+    }
+
+    VideoFrameAssembly assembly = m_videoAssemblies.value(key);
+    if (assembly.chunkCount != chunkCount) {
+        m_videoAssemblies.remove(key);
+        return;
+    }
+    if (assembly.chunks.at(chunkIndex).isEmpty()) {
+        assembly.chunks[chunkIndex] = QByteArray::fromBase64(packet.value("payload").toString().toLatin1());
+        assembly.receivedCount++;
+    }
+    assembly.updatedAtMs = now;
+
+    if (assembly.receivedCount < assembly.chunkCount) {
+        m_videoAssemblies.insert(key, assembly);
+        return;
+    }
+
+    QByteArray jpeg;
+    for (int i = 0; i < assembly.chunkCount; ++i) {
+        jpeg.append(assembly.chunks.at(i));
+    }
+    m_videoAssemblies.remove(key);
+
+    QImage image;
+    if (image.loadFromData(jpeg, "JPG")) {
+        emit remoteVideoFrameReceived(senderId, image);
+    }
+}
+
+void MediaClient::cleanupVideoAssemblies(qint64 nowMs)
+{
+    QList<QString> expired;
+    for (QMap<QString, VideoFrameAssembly>::const_iterator it = m_videoAssemblies.constBegin(); it != m_videoAssemblies.constEnd(); ++it) {
+        if (nowMs - it.value().updatedAtMs > 2000) {
+            expired.append(it.key());
         }
+    }
+    for (int i = 0; i < expired.size(); ++i) {
+        m_videoAssemblies.remove(expired.at(i));
     }
 }
