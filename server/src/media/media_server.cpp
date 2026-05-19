@@ -91,11 +91,12 @@ void MediaServer::loop(int fd)
         }
 
         rememberPeer(meetingId, peer);
-        forwardToMeetingPeers(fd, meetingId, peer, buffer, n);
+        const int forwarded = forwardToMeetingPeers(fd, meetingId, peer, buffer, n);
 
         if (packet.find("\"type\":\"media_state\"") != std::string::npos) {
             std::cout << "[media] meeting=" << meetingId
                       << " peer=" << peerKey(peer)
+                      << " forwarded=" << forwarded
                       << " packet=" << packet << std::endl;
         }
     }
@@ -117,18 +118,18 @@ void MediaServer::rememberPeer(const std::string &meetingId, const sockaddr_in &
     m_meetingPeers[meetingId][peerKey(peer)] = peer;
 }
 
-void MediaServer::forwardToMeetingPeers(int fd,
-                                        const std::string &meetingId,
-                                        const sockaddr_in &sender,
-                                        const char *data,
-                                        int size)
+int MediaServer::forwardToMeetingPeers(int fd,
+                                       const std::string &meetingId,
+                                       const sockaddr_in &sender,
+                                       const char *data,
+                                       int size)
 {
     std::vector<sockaddr_in> peers;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         std::map<std::string, std::map<std::string, sockaddr_in> >::const_iterator it = m_meetingPeers.find(meetingId);
         if (it == m_meetingPeers.end()) {
-            return;
+            return 0;
         }
         const std::string senderKey = peerKey(sender);
         for (std::map<std::string, sockaddr_in>::const_iterator peerIt = it->second.begin(); peerIt != it->second.end(); ++peerIt) {
@@ -138,13 +139,17 @@ void MediaServer::forwardToMeetingPeers(int fd,
         }
     }
 
+    int sent = 0;
     for (size_t i = 0; i < peers.size(); ++i) {
-        ::sendto(fd,
-                 data,
-                 static_cast<size_t>(size),
-                 0,
-                 reinterpret_cast<const sockaddr *>(&peers[i]),
-                 sizeof(peers[i]));
+        const int result = ::sendto(fd,
+                                    data,
+                                    static_cast<size_t>(size),
+                                    0,
+                                    reinterpret_cast<const sockaddr *>(&peers[i]),
+                                    sizeof(peers[i]));
+        if (result >= 0) {
+            ++sent;
+        }
     }
+    return sent;
 }
-

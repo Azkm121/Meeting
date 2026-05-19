@@ -100,6 +100,8 @@ private:
     quint32 m_audioSequence;
     quint32 m_videoSequence;
     qint64 m_lastVideoSentMs;
+    qint64 m_lastVideoStatusMs;
+    qint64 m_lastRemoteVideoStatusMs;
     QMap<QString, VideoFrameAssembly> m_videoAssemblies;
 };
 

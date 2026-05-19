@@ -20,7 +20,7 @@ private:
     void loop(int fd);
     std::string peerKey(const sockaddr_in &peer) const;
     void rememberPeer(const std::string &meetingId, const sockaddr_in &peer);
-    void forwardToMeetingPeers(int fd,
+    int forwardToMeetingPeers(int fd,
                                const std::string &meetingId,
                                const sockaddr_in &sender,
                                const char *data,

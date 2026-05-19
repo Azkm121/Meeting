@@ -77,7 +77,9 @@ MediaClient::MediaClient(QObject *parent)
       m_screenShareTimer(new QTimer(this)),
       m_audioSequence(0),
       m_videoSequence(0),
-      m_lastVideoSentMs(0)
+      m_lastVideoSentMs(0),
+      m_lastVideoStatusMs(0),
+      m_lastRemoteVideoStatusMs(0)
 {
     m_keepAliveTimer->setInterval(3000);
     connect(m_keepAliveTimer, SIGNAL(timeout()), this, SLOT(sendKeepAlive()));
@@ -485,6 +487,10 @@ void MediaClient::onVideoFrameProbed(const QVideoFrame &frame)
     buffer.open(QIODevice::WriteOnly);
     image.save(&buffer, "JPG", 45);
     sendVideoPacket(jpeg);
+    if (now - m_lastVideoStatusMs > 3000) {
+        m_lastVideoStatusMs = now;
+        emit statusMessage(zh("e8a786e9a291e5b7b2e58f91e98081e588b0e5aa92e4bd93e69c8de58aa1efbc9a253120e5ad97e88a82").arg(jpeg.size()));
+    }
 }
 
 void MediaClient::readPendingDatagrams()
@@ -584,6 +590,11 @@ void MediaClient::handleVideoFrame(const QJsonObject &packet, bool screenShare)
 
     QImage image;
     if (image.loadFromData(jpeg, "JPG")) {
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (!screenShare && now - m_lastRemoteVideoStatusMs > 3000) {
+            m_lastRemoteVideoStatusMs = now;
+            emit statusMessage(zh("e5b7b2e694b6e588b0e8bf9ce7a88be8a786e9a291efbc9a75736572202531").arg(senderId));
+        }
         emit remoteVideoFrameReceived(senderId, image, screenShare);
     }
 }
