@@ -57,6 +57,7 @@ private slots:
     void sendChat();
     void toggleAudio();
     void toggleVideo();
+    void toggleScreenShare();
     void muteAll();
     void lockMeeting();
     void endMeeting();
@@ -119,4 +120,5 @@ private:
 };
 
 #endif
+
 

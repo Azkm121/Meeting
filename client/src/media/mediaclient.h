@@ -31,10 +31,12 @@ public:
     void disconnectFromMediaServer();
     void setAudioEnabled(bool enabled);
     void setVideoEnabled(bool enabled);
+    void setScreenShareEnabled(bool enabled);
     void setVideoViewfinder(QCameraViewfinder *viewfinder);
 
     bool audioEnabled() const;
     bool videoEnabled() const;
+    bool screenShareEnabled() const;
     bool connected() const;
 
 signals:
@@ -58,9 +60,12 @@ private:
     void stopAudioOutput();
     void startCamera();
     void stopCamera();
+    void startScreenShare();
+    void stopScreenShare();
     void sendMediaStatePacket();
     void sendAudioPacket(const QByteArray &pcm);
     void sendVideoPacket(const QByteArray &jpeg);
+    void sendImagePacket(const QByteArray &jpeg, const QString &type, int width, int height);
     void handleAudioFrame(const QJsonObject &packet);
     void handleVideoFrame(const QJsonObject &packet);
     void cleanupVideoAssemblies(qint64 nowMs);
@@ -69,6 +74,7 @@ private slots:
     void sendKeepAlive();
     void onAudioInputReady();
     void onVideoFrameProbed(const QVideoFrame &frame);
+    void captureAndSendScreen();
     void readPendingDatagrams();
 
 private:
@@ -79,6 +85,7 @@ private:
     bool m_connected;
     bool m_audioEnabled;
     bool m_videoEnabled;
+    bool m_screenShareEnabled;
     QCameraViewfinder *m_viewfinder;
     QCamera *m_camera;
     QVideoProbe *m_videoProbe;
@@ -89,6 +96,7 @@ private:
     QIODevice *m_audioOutputDevice;
     QUdpSocket *m_udpSocket;
     QTimer *m_keepAliveTimer;
+    QTimer *m_screenShareTimer;
     quint32 m_audioSequence;
     quint32 m_videoSequence;
     qint64 m_lastVideoSentMs;
@@ -96,3 +104,4 @@ private:
 };
 
 #endif
+

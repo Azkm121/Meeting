@@ -102,11 +102,13 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     QHBoxLayout *controls = new QHBoxLayout;
     QPushButton *audioButton = new QPushButton(zh("e9baa6e5858be9a38e"), this);
     QPushButton *videoButton = new QPushButton(zh("e69184e5838fe5a4b4"), this);
+    QPushButton *screenShareButton = new QPushButton(zh("e5b18fe5b995e585b1e4baab"), this);
     QPushButton *muteAllButton = new QPushButton(zh("e585a8e59198e99d99e99fb3"), this);
     QPushButton *lockButton = new QPushButton(zh("e99481e5ae9ae4bc9ae8aeae"), this);
     QPushButton *endButton = new QPushButton(zh("e7bb93e69d9fe4bc9ae8aeae"), this);
     controls->addWidget(audioButton);
     controls->addWidget(videoButton);
+    controls->addWidget(screenShareButton);
     controls->addWidget(muteAllButton);
     controls->addWidget(lockButton);
     controls->addStretch();
@@ -227,6 +229,7 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     connect(m_chatEdit, SIGNAL(returnPressed()), this, SLOT(sendChat()));
     connect(audioButton, SIGNAL(clicked()), this, SLOT(toggleAudio()));
     connect(videoButton, SIGNAL(clicked()), this, SLOT(toggleVideo()));
+    connect(screenShareButton, SIGNAL(clicked()), this, SLOT(toggleScreenShare()));
     connect(muteAllButton, SIGNAL(clicked()), this, SLOT(muteAll()));
     connect(lockButton, SIGNAL(clicked()), this, SLOT(lockMeeting()));
     connect(endButton, SIGNAL(clicked()), this, SLOT(endMeeting()));
@@ -431,6 +434,14 @@ void MeetingWindow::toggleVideo()
                                       !m_mediaClient->videoEnabled());
 }
 
+void MeetingWindow::toggleScreenShare()
+{
+    const bool enabled = !m_mediaClient->screenShareEnabled();
+    m_mediaClient->setScreenShareEnabled(enabled);
+    m_signalingClient->sendScreenShareState(m_joinResult.meeting.summary.id, enabled);
+    appendChatLine(enabled ? zh("5be7b3bbe7bb9f5d20e5b18fe5b995e585b1e4baabe5b7b2e5bc80e590af")
+                           : zh("5be7b3bbe7bb9f5d20e5b18fe5b995e585b1e4baabe5b7b2e585b3e997ad"));
+}
 void MeetingWindow::muteAll()
 {
     m_memberService->muteAll(m_joinResult.meeting.summary.id, true, true);
@@ -707,5 +718,6 @@ bool MeetingWindow::isHostLike() const
         || m_joinResult.selfMember.role == "co_host"
         || m_joinResult.selfMember.role == "admin";
 }
+
 
 

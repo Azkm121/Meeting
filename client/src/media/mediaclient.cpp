@@ -13,6 +13,9 @@
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPixmap>
+#include <QScreen>
+#include <QGuiApplication>
 #include <QTimer>
 #include <QUdpSocket>
 #include <QVideoFrame>
@@ -60,6 +63,7 @@ MediaClient::MediaClient(QObject *parent)
       m_connected(false),
       m_audioEnabled(true),
       m_videoEnabled(false),
+      m_screenShareEnabled(false),
       m_viewfinder(0),
       m_camera(0),
       m_videoProbe(0),
@@ -70,12 +74,15 @@ MediaClient::MediaClient(QObject *parent)
       m_audioOutputDevice(0),
       m_udpSocket(new QUdpSocket(this)),
       m_keepAliveTimer(new QTimer(this)),
+      m_screenShareTimer(new QTimer(this)),
       m_audioSequence(0),
       m_videoSequence(0),
       m_lastVideoSentMs(0)
 {
     m_keepAliveTimer->setInterval(3000);
     connect(m_keepAliveTimer, SIGNAL(timeout()), this, SLOT(sendKeepAlive()));
+    m_screenShareTimer->setInterval(500);
+    connect(m_screenShareTimer, SIGNAL(timeout()), this, SLOT(captureAndSendScreen()));
     connect(m_udpSocket, SIGNAL(readyRead()), this, SLOT(readPendingDatagrams()));
 }
 
@@ -114,6 +121,7 @@ void MediaClient::connectToMediaServer(const MediaServerEndpoint &endpoint, qint
 
 void MediaClient::disconnectFromMediaServer()
 {
+    stopScreenShare();
     stopCamera();
     stopAudioInput();
     stopAudioOutput();
@@ -158,6 +166,21 @@ void MediaClient::setVideoEnabled(bool enabled)
     emit localMediaStateChanged(m_audioEnabled, m_videoEnabled);
 }
 
+void MediaClient::setScreenShareEnabled(bool enabled)
+{
+    if (m_screenShareEnabled == enabled) {
+        return;
+    }
+    m_screenShareEnabled = enabled;
+    if (enabled) {
+        startScreenShare();
+    } else {
+        stopScreenShare();
+    }
+    sendMediaStatePacket();
+    emit localMediaStateChanged(m_audioEnabled, m_videoEnabled);
+}
+
 void MediaClient::setVideoViewfinder(QCameraViewfinder *viewfinder)
 {
     m_viewfinder = viewfinder;
@@ -174,6 +197,11 @@ bool MediaClient::audioEnabled() const
 bool MediaClient::videoEnabled() const
 {
     return m_videoEnabled;
+}
+
+bool MediaClient::screenShareEnabled() const
+{
+    return m_screenShareEnabled;
 }
 
 bool MediaClient::connected() const
@@ -317,6 +345,7 @@ void MediaClient::sendMediaStatePacket()
     packet.insert("user_id", QString::number(m_userId));
     packet.insert("audio_enabled", m_audioEnabled);
     packet.insert("video_enabled", m_videoEnabled);
+    packet.insert("sharing_screen", m_screenShareEnabled);
     packet.insert("room_token", m_endpoint.roomToken);
 
     const QByteArray bytes = QJsonDocument(packet).toJson(QJsonDocument::Compact);
@@ -348,28 +377,80 @@ void MediaClient::sendVideoPacket(const QByteArray &jpeg)
     if (!m_connected || !m_videoEnabled || jpeg.isEmpty() || m_mediaAddress.isNull()) {
         return;
     }
+    sendImagePacket(jpeg, QStringLiteral("video_frame"), 320, 180);
+}
 
+void MediaClient::sendImagePacket(const QByteArray &jpeg, const QString &type, int width, int height)
+{
+    if (!m_connected || jpeg.isEmpty() || m_mediaAddress.isNull()) {
+        return;
+    }
     const int chunkBytes = 900;
     const int chunkCount = (jpeg.size() + chunkBytes - 1) / chunkBytes;
     const int frameId = static_cast<int>(++m_videoSequence);
     for (int i = 0; i < chunkCount; ++i) {
         const QByteArray chunk = jpeg.mid(i * chunkBytes, chunkBytes);
         QJsonObject packet;
-        packet.insert("type", QStringLiteral("video_frame"));
+        packet.insert("type", type);
         packet.insert("meeting_id", QString::number(m_meetingId));
         packet.insert("user_id", QString::number(m_userId));
         packet.insert("seq", frameId);
         packet.insert("chunk_index", i);
         packet.insert("chunk_count", chunkCount);
         packet.insert("codec", QStringLiteral("jpeg"));
-        packet.insert("width", 320);
-        packet.insert("height", 180);
+        packet.insert("width", width);
+        packet.insert("height", height);
         packet.insert("payload", QString::fromLatin1(chunk.toBase64()));
         const QByteArray bytes = QJsonDocument(packet).toJson(QJsonDocument::Compact);
         m_udpSocket->writeDatagram(bytes, m_mediaAddress, static_cast<quint16>(m_endpoint.port));
     }
 }
 
+void MediaClient::startScreenShare()
+{
+    if (!m_connected) {
+        return;
+    }
+    if (!m_screenShareTimer->isActive()) {
+        m_screenShareTimer->start();
+        captureAndSendScreen();
+    }
+    emit statusMessage(zh("e5b18fe5b995e585b1e4baabe5b7b2e5bc80e590af"));
+}
+
+void MediaClient::stopScreenShare()
+{
+    if (m_screenShareTimer->isActive()) {
+        m_screenShareTimer->stop();
+    }
+    if (m_screenShareEnabled) {
+        emit statusMessage(zh("e5b18fe5b995e585b1e4baabe5b7b2e585b3e997ad"));
+    }
+}
+
+void MediaClient::captureAndSendScreen()
+{
+    if (!m_connected || !m_screenShareEnabled) {
+        return;
+    }
+    QScreen *screen = QGuiApplication::primaryScreen();
+    if (!screen) {
+        emit statusMessage(zh("e69caae58f91e78eb0e58fafe585b1e4baabe79a84e5b18fe5b995"));
+        return;
+    }
+    const QPixmap desktop = screen->grabWindow(0);
+    if (desktop.isNull()) {
+        return;
+    }
+
+    QImage image = desktop.toImage().convertToFormat(QImage::Format_RGB888)
+                       .scaled(480, 270, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    QByteArray jpeg;
+    QBuffer buffer(&jpeg);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "JPG", 35);
+    sendImagePacket(jpeg, QStringLiteral("screen_frame"), image.width(), image.height());
+}
 void MediaClient::sendKeepAlive()
 {
     sendMediaStatePacket();
@@ -431,7 +512,7 @@ void MediaClient::readPendingDatagrams()
         const QString type = packet.value("type").toString();
         if (type == QStringLiteral("audio_frame")) {
             handleAudioFrame(packet);
-        } else if (type == QStringLiteral("video_frame")) {
+        } else if (type == QStringLiteral("video_frame") || type == QStringLiteral("screen_frame")) {
             handleVideoFrame(packet);
         }
     }
@@ -517,3 +598,5 @@ void MediaClient::cleanupVideoAssemblies(qint64 nowMs)
         m_videoAssemblies.remove(expired.at(i));
     }
 }
+
+
