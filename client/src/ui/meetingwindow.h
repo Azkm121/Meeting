@@ -78,7 +78,7 @@ private slots:
     void onMinutesRawJson(const ApiError &error, const QJsonObject &data);
     void onSignalEvent(const QString &type, const QJsonObject &body);
     void onMediaStatus(const QString &message);
-    void onRemoteVideoFrame(qint64 userId, const QImage &image);
+    void onRemoteVideoFrame(qint64 userId, const QImage &image, bool screenShare);
     void sendHeartbeatAndQuality();
 
 private:
@@ -120,11 +120,14 @@ private:
     QList<MeetingFile> m_files;
     QCameraViewfinder *m_videoViewfinder;
     QLabel *m_remoteVideoLabel;
+    QLabel *m_screenShareLabel;
     QMap<qint64, QImage> m_remoteVideoFrames;
+    QMap<qint64, QImage> m_screenShareFrames;
     QTimer *m_monitorTimer;
 };
 
 #endif
+
 
 
 

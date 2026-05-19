@@ -42,7 +42,7 @@ public:
 signals:
     void connectedChanged(bool connected);
     void localMediaStateChanged(bool audioEnabled, bool videoEnabled);
-    void remoteVideoFrameReceived(qint64 userId, const QImage &image);
+    void remoteVideoFrameReceived(qint64 userId, const QImage &image, bool screenShare);
     void statusMessage(const QString &message);
 
 private:
@@ -67,7 +67,7 @@ private:
     void sendVideoPacket(const QByteArray &jpeg);
     void sendImagePacket(const QByteArray &jpeg, const QString &type, int width, int height);
     void handleAudioFrame(const QJsonObject &packet);
-    void handleVideoFrame(const QJsonObject &packet);
+    void handleVideoFrame(const QJsonObject &packet, bool screenShare);
     void cleanupVideoAssemblies(qint64 nowMs);
 
 private slots:
@@ -104,4 +104,5 @@ private:
 };
 
 #endif
+
 

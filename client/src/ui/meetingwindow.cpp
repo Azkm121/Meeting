@@ -64,11 +64,26 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
       m_monitorService(monitorService),
       m_signalingClient(signalingClient),
       m_mediaClient(mediaClient),
-      m_videoViewfinder(0),
-      m_remoteVideoLabel(0),
+      m_titleLabel(0),
+      m_mediaStatusLabel(0),
       m_audioButton(0),
       m_videoButton(0),
       m_screenShareButton(0),
+      m_memberList(0),
+      m_waitingList(0),
+      m_chatView(0),
+      m_chatEdit(0),
+      m_minutesEdit(0),
+      m_conclusionEdit(0),
+      m_fileList(0),
+      m_voteList(0),
+      m_todoList(0),
+      m_voteTitleEdit(0),
+      m_voteOptionsEdit(0),
+      m_todoTitleEdit(0),
+      m_videoViewfinder(0),
+      m_remoteVideoLabel(0),
+      m_screenShareLabel(0),
       m_monitorTimer(0)
 {
     setWindowTitle(QStringLiteral("VisionCloud Meet - Meeting"));
@@ -98,6 +113,12 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     m_remoteVideoLabel->setAlignment(Qt::AlignCenter);
     m_remoteVideoLabel->setStyleSheet(QStringLiteral("background:#111827;color:#d1d5db;border-radius:4px;"));
     leftLayout->addWidget(m_remoteVideoLabel);
+
+    m_screenShareLabel = new QLabel(zh("e5b18fe5b995e585b1e4baabe7ad89e5be85e4b8ad"), this);
+    m_screenShareLabel->setMinimumSize(360, 200);
+    m_screenShareLabel->setAlignment(Qt::AlignCenter);
+    m_screenShareLabel->setStyleSheet(QStringLiteral("background:#0f172a;color:#d1d5db;border-radius:4px;"));
+    leftLayout->addWidget(m_screenShareLabel);
 
     m_mediaStatusLabel = new QLabel(zh("e5aa92e4bd93e78ab6e68081efbc9ae5889de5a78be58c96e4b8ad"), this);
     leftLayout->addWidget(m_mediaStatusLabel);
@@ -262,8 +283,8 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
             this, SLOT(onSignalEvent(QString,QJsonObject)));
     connect(m_mediaClient, SIGNAL(statusMessage(QString)),
             this, SLOT(onMediaStatus(QString)));
-    connect(m_mediaClient, SIGNAL(remoteVideoFrameReceived(qint64,QImage)),
-            this, SLOT(onRemoteVideoFrame(qint64,QImage)));
+    connect(m_mediaClient, SIGNAL(remoteVideoFrameReceived(qint64,QImage,bool)),
+            this, SLOT(onRemoteVideoFrame(qint64,QImage,bool)));
     connect(m_fileService, SIGNAL(filesLoaded(ApiError,QList<MeetingFile>)),
             this, SLOT(onFilesLoaded(ApiError,QList<MeetingFile>)));
     connect(m_fileService, SIGNAL(fileUploaded(ApiError,MeetingFile)),
@@ -547,17 +568,25 @@ void MeetingWindow::onMediaStatus(const QString &message)
     m_mediaStatusLabel->setText(zh("e5aa92e4bd93e78ab6e68081efbc9a2531").arg(message));
 }
 
-void MeetingWindow::onRemoteVideoFrame(qint64 userId, const QImage &image)
+void MeetingWindow::onRemoteVideoFrame(qint64 userId, const QImage &image, bool screenShare)
 {
-    if (image.isNull() || !m_remoteVideoLabel) {
+    if (image.isNull()) {
         return;
     }
-    m_remoteVideoFrames[userId] = image;
-    const QPixmap pixmap = QPixmap::fromImage(image).scaled(m_remoteVideoLabel->size(),
+    QLabel *target = screenShare ? m_screenShareLabel : m_remoteVideoLabel;
+    if (!target) {
+        return;
+    }
+    if (screenShare) {
+        m_screenShareFrames[userId] = image;
+    } else {
+        m_remoteVideoFrames[userId] = image;
+    }
+    const QPixmap pixmap = QPixmap::fromImage(image).scaled(target->size(),
                                                            Qt::KeepAspectRatio,
                                                            Qt::SmoothTransformation);
-    m_remoteVideoLabel->setPixmap(pixmap);
-    m_remoteVideoLabel->setToolTip(zh("e8bf9ce7a88be794a8e688b7efbc9a2531").arg(userId));
+    target->setPixmap(pixmap);
+    target->setToolTip((screenShare ? zh("e5b18fe5b995e585b1e4baabe794a8e688b7efbc9a2531") : zh("e8bf9ce7a88be794a8e688b7efbc9a2531")).arg(userId));
 }
 void MeetingWindow::sendHeartbeatAndQuality()
 {
@@ -744,6 +773,7 @@ bool MeetingWindow::isHostLike() const
         || m_joinResult.selfMember.role == "co_host"
         || m_joinResult.selfMember.role == "admin";
 }
+
 
 
 

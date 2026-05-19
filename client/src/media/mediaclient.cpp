@@ -512,8 +512,10 @@ void MediaClient::readPendingDatagrams()
         const QString type = packet.value("type").toString();
         if (type == QStringLiteral("audio_frame")) {
             handleAudioFrame(packet);
-        } else if (type == QStringLiteral("video_frame") || type == QStringLiteral("screen_frame")) {
-            handleVideoFrame(packet);
+        } else if (type == QStringLiteral("video_frame")) {
+            handleVideoFrame(packet, false);
+        } else if (type == QStringLiteral("screen_frame")) {
+            handleVideoFrame(packet, true);
         }
     }
 }
@@ -532,7 +534,7 @@ void MediaClient::handleAudioFrame(const QJsonObject &packet)
     }
 }
 
-void MediaClient::handleVideoFrame(const QJsonObject &packet)
+void MediaClient::handleVideoFrame(const QJsonObject &packet, bool screenShare)
 {
     const qint64 senderId = packet.value("user_id").toString().toLongLong();
     const int seq = packet.value("seq").toInt();
@@ -582,7 +584,7 @@ void MediaClient::handleVideoFrame(const QJsonObject &packet)
 
     QImage image;
     if (image.loadFromData(jpeg, "JPG")) {
-        emit remoteVideoFrameReceived(senderId, image);
+        emit remoteVideoFrameReceived(senderId, image, screenShare);
     }
 }
 
@@ -598,5 +600,6 @@ void MediaClient::cleanupVideoAssemblies(qint64 nowMs)
         m_videoAssemblies.remove(expired.at(i));
     }
 }
+
 
 
