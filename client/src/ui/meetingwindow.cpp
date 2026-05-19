@@ -66,6 +66,9 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
       m_mediaClient(mediaClient),
       m_videoViewfinder(0),
       m_remoteVideoLabel(0),
+      m_audioButton(0),
+      m_videoButton(0),
+      m_screenShareButton(0),
       m_monitorTimer(0)
 {
     setWindowTitle(QStringLiteral("VisionCloud Meet - Meeting"));
@@ -100,15 +103,16 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     leftLayout->addWidget(m_mediaStatusLabel);
 
     QHBoxLayout *controls = new QHBoxLayout;
-    QPushButton *audioButton = new QPushButton(zh("e9baa6e5858be9a38e"), this);
-    QPushButton *videoButton = new QPushButton(zh("e69184e5838fe5a4b4"), this);
-    QPushButton *screenShareButton = new QPushButton(zh("e5b18fe5b995e585b1e4baab"), this);
+    m_audioButton = new QPushButton(this);
+    m_videoButton = new QPushButton(this);
+    m_screenShareButton = new QPushButton(this);
+    updateMediaButtons();
     QPushButton *muteAllButton = new QPushButton(zh("e585a8e59198e99d99e99fb3"), this);
     QPushButton *lockButton = new QPushButton(zh("e99481e5ae9ae4bc9ae8aeae"), this);
     QPushButton *endButton = new QPushButton(zh("e7bb93e69d9fe4bc9ae8aeae"), this);
-    controls->addWidget(audioButton);
-    controls->addWidget(videoButton);
-    controls->addWidget(screenShareButton);
+    controls->addWidget(m_audioButton);
+    controls->addWidget(m_videoButton);
+    controls->addWidget(m_screenShareButton);
     controls->addWidget(muteAllButton);
     controls->addWidget(lockButton);
     controls->addStretch();
@@ -227,9 +231,9 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     connect(rejectWaitingButton, SIGNAL(clicked()), this, SLOT(rejectSelectedWaitingMember()));
     connect(sendButton, SIGNAL(clicked()), this, SLOT(sendChat()));
     connect(m_chatEdit, SIGNAL(returnPressed()), this, SLOT(sendChat()));
-    connect(audioButton, SIGNAL(clicked()), this, SLOT(toggleAudio()));
-    connect(videoButton, SIGNAL(clicked()), this, SLOT(toggleVideo()));
-    connect(screenShareButton, SIGNAL(clicked()), this, SLOT(toggleScreenShare()));
+    connect(m_audioButton, SIGNAL(clicked()), this, SLOT(toggleAudio()));
+    connect(m_videoButton, SIGNAL(clicked()), this, SLOT(toggleVideo()));
+    connect(m_screenShareButton, SIGNAL(clicked()), this, SLOT(toggleScreenShare()));
     connect(muteAllButton, SIGNAL(clicked()), this, SLOT(muteAll()));
     connect(lockButton, SIGNAL(clicked()), this, SLOT(lockMeeting()));
     connect(endButton, SIGNAL(clicked()), this, SLOT(endMeeting()));
@@ -305,6 +309,24 @@ void MeetingWindow::closeEvent(QCloseEvent *event)
     QMainWindow::closeEvent(event);
 }
 
+void MeetingWindow::updateMediaButtons()
+{
+    if (m_audioButton) {
+        m_audioButton->setText(m_mediaClient && m_mediaClient->audioEnabled()
+                                   ? zh("e585b3e997ade9baa6e5858be9a38e")
+                                   : zh("e68993e5bc80e9baa6e5858be9a38e"));
+    }
+    if (m_videoButton) {
+        m_videoButton->setText(m_mediaClient && m_mediaClient->videoEnabled()
+                                   ? zh("e585b3e997ade69184e5838fe5a4b4")
+                                   : zh("e68993e5bc80e69184e5838fe5a4b4"));
+    }
+    if (m_screenShareButton) {
+        m_screenShareButton->setText(m_mediaClient && m_mediaClient->screenShareEnabled()
+                                         ? zh("e5819ce6ada2e585b1e4baabe5b18fe5b995")
+                                         : zh("e5b18fe5b995e585b1e4baab"));
+    }
+}
 void MeetingWindow::refreshMembers()
 {
     m_memberService->listMembers(m_joinResult.meeting.summary.id);
@@ -421,6 +443,7 @@ void MeetingWindow::sendChat()
 void MeetingWindow::toggleAudio()
 {
     m_mediaClient->setAudioEnabled(!m_mediaClient->audioEnabled());
+    updateMediaButtons();
     m_signalingClient->sendMediaState(m_joinResult.meeting.summary.id,
                                       !m_mediaClient->audioEnabled(),
                                       !m_mediaClient->videoEnabled());
@@ -429,6 +452,8 @@ void MeetingWindow::toggleAudio()
 void MeetingWindow::toggleVideo()
 {
     m_mediaClient->setVideoEnabled(!m_mediaClient->videoEnabled());
+    updateMediaButtons();
+    appendChatLine(m_mediaClient->videoEnabled() ? zh("5be7b3bbe7bb9f5d20e8a786e9a291e585b1e4baabe5b7b2e5bc80e590af") : zh("5be7b3bbe7bb9f5d20e8a786e9a291e585b1e4baabe5b7b2e585b3e997ad"));
     m_signalingClient->sendMediaState(m_joinResult.meeting.summary.id,
                                       !m_mediaClient->audioEnabled(),
                                       !m_mediaClient->videoEnabled());
@@ -438,6 +463,7 @@ void MeetingWindow::toggleScreenShare()
 {
     const bool enabled = !m_mediaClient->screenShareEnabled();
     m_mediaClient->setScreenShareEnabled(enabled);
+    updateMediaButtons();
     m_signalingClient->sendScreenShareState(m_joinResult.meeting.summary.id, enabled);
     appendChatLine(enabled ? zh("5be7b3bbe7bb9f5d20e5b18fe5b995e585b1e4baabe5b7b2e5bc80e590af")
                            : zh("5be7b3bbe7bb9f5d20e5b18fe5b995e585b1e4baabe5b7b2e585b3e997ad"));
@@ -718,6 +744,7 @@ bool MeetingWindow::isHostLike() const
         || m_joinResult.selfMember.role == "co_host"
         || m_joinResult.selfMember.role == "admin";
 }
+
 
 
 

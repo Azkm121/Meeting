@@ -20,6 +20,7 @@ class QTextEdit;
 class QLineEdit;
 class QLabel;
 class QTimer;
+class QPushButton;
 class QCameraViewfinder;
 class QImage;
 
@@ -82,6 +83,7 @@ private slots:
 
 private:
     void appendChatLine(const QString &line);
+    void updateMediaButtons();
     void reviewSelectedWaitingMember(bool approved);
     bool isHostLike() const;
 
@@ -100,6 +102,9 @@ private:
 
     QLabel *m_titleLabel;
     QLabel *m_mediaStatusLabel;
+    QPushButton *m_audioButton;
+    QPushButton *m_videoButton;
+    QPushButton *m_screenShareButton;
     QListWidget *m_memberList;
     QListWidget *m_waitingList;
     QTextEdit *m_chatView;
@@ -120,5 +125,6 @@ private:
 };
 
 #endif
+
 
 

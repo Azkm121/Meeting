@@ -131,15 +131,26 @@ HttpResponse MeetingModule::joinMeeting(const HttpRequest &request)
         response.body = ApiResponse::error(30006, "join request rejected by host");
         return response;
     }
-    if (meeting.waitingRoomEnabled && request.userId != meeting.hostId && (!exists || existing.status == "waiting")) {
-        m_db->addWaitingRoomEntry(meeting.id, request.userId, user.nickname);
-        std::string waitingData = json::object({
-            {"join_status", json::quote("waiting")},
-            {"meeting", meetingDetailToJson(meeting, m_db->listMembers(meeting.id))},
-            {"self_member", memberToJson(m_db->upsertMember(meeting.id, request.userId, user.nickname, "member", "waiting"))}
-        });
-        response.body = ApiResponse::success(waitingData);
-        return response;
+    if (meeting.waitingRoomEnabled && request.userId != meeting.hostId) {
+        if (!exists || existing.status != "online") {
+            m_db->addWaitingRoomEntry(meeting.id, request.userId, user.nickname);
+            MeetingMember waitingSelf;
+            waitingSelf.meetingId = meeting.id;
+            waitingSelf.userId = request.userId;
+            waitingSelf.nickname = user.nickname;
+            waitingSelf.role = "member";
+            waitingSelf.status = "waiting";
+            waitingSelf.audioMuted = false;
+            waitingSelf.videoMuted = false;
+            waitingSelf.sharingScreen = false;
+            std::string waitingData = json::object({
+                {"join_status", json::quote("waiting")},
+                {"meeting", meetingDetailToJson(meeting, m_db->listMembers(meeting.id))},
+                {"self_member", memberToJson(waitingSelf)}
+            });
+            response.body = ApiResponse::success(waitingData);
+            return response;
+        }
     }
     std::string role = request.userId == meeting.hostId ? "host" : "member";
     MeetingMember self = exists ? existing : m_db->upsertMember(meeting.id, request.userId, user.nickname, role, "online");
@@ -223,3 +234,5 @@ HttpResponse MeetingModule::lockMeeting(const HttpRequest &request, long long me
     response.body = ApiResponse::success();
     return response;
 }
+
+

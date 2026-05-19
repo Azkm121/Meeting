@@ -209,7 +209,7 @@ std::vector<MeetingMember> InMemoryDatabase::listMembers(long long meetingId) co
     std::lock_guard<std::mutex> lock(m_mutex);
     std::vector<MeetingMember> members;
     for (std::map<std::string, MeetingMember>::const_iterator it = m_members.begin(); it != m_members.end(); ++it) {
-        if (it->second.meetingId == meetingId) {
+        if (it->second.meetingId == meetingId && it->second.status == "online") {
             members.push_back(it->second);
         }
     }
@@ -550,3 +550,4 @@ std::string InMemoryDatabase::generateMeetingNo()
     oss << (800000 + m_nextMeetingId);
     return oss.str();
 }
+
