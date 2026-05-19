@@ -160,6 +160,7 @@ void MainWindow::onMeetingCreated(const ApiError &error, const MeetingDetail &me
     qDebug() << "Created meeting id=" << meeting.summary.id
              << "meeting_no=" << meeting.summary.meetingNo;
     m_joinNoEdit->setText(meeting.summary.meetingNo);
+    onRefreshHistory();
     m_waitingApprovalTimer->stop();
     m_waitingMeetingNo = meeting.summary.meetingNo;
     m_waitingMeetingPassword = m_createPasswordEdit->text();

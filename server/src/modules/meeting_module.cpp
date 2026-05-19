@@ -108,6 +108,13 @@ HttpResponse MeetingModule::joinMeeting(const HttpRequest &request)
               << " user_id=" << request.userId << std::endl;
     Meeting meeting;
     if (!m_db->findMeetingByNo(meetingNo, &meeting)) {
+        std::vector<Meeting> existingMeetings = m_db->listMeetings();
+        std::cout << "[meeting] join failed, meeting not found. requested_no=" << meetingNo
+                  << " existing_count=" << existingMeetings.size();
+        for (size_t i = 0; i < existingMeetings.size(); ++i) {
+            std::cout << " existing_no=" << existingMeetings[i].meetingNo;
+        }
+        std::cout << std::endl;
         response.body = ApiResponse::error(30001, "meeting not found");
         return response;
     }
