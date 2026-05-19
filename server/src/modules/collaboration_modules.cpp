@@ -385,6 +385,38 @@ AdminModule::AdminModule(InMemoryDatabase *db, TokenManager *tokens) : m_db(db),
 
 void AdminModule::registerRoutes(Router *router)
 {
+    router->add("GET", "/admin/users", [this](const HttpRequest &, const std::map<std::string, std::string> &) {
+        std::vector<User> users = m_db->listUsers();
+        std::vector<std::string> items;
+        for (size_t i = 0; i < users.size(); ++i) {
+            items.push_back(userToJson(users[i]));
+        }
+        HttpResponse response;
+        response.body = ApiResponse::success(json::array(items));
+        return response;
+    });
+    router->add("POST", "/admin/users/{user_id}/blacklist", [this](const HttpRequest &req, const std::map<std::string, std::string> &p) {
+        return this->updateUserStatus(req, std::atoll(p.at("user_id").c_str()), 2, "BLACKLIST_USER");
+    });
+    router->add("POST", "/admin/users/{user_id}/unblacklist", [this](const HttpRequest &req, const std::map<std::string, std::string> &p) {
+        return this->updateUserStatus(req, std::atoll(p.at("user_id").c_str()), 1, "UNBLACKLIST_USER");
+    });
+    router->add("POST", "/admin/users/{user_id}/disable", [this](const HttpRequest &req, const std::map<std::string, std::string> &p) {
+        return this->updateUserStatus(req, std::atoll(p.at("user_id").c_str()), 0, "DISABLE_USER");
+    });
+    router->add("POST", "/admin/users/{user_id}/enable", [this](const HttpRequest &req, const std::map<std::string, std::string> &p) {
+        return this->updateUserStatus(req, std::atoll(p.at("user_id").c_str()), 1, "ENABLE_USER");
+    });
+    router->add("POST", "/admin/users/{user_id}/kick", [this](const HttpRequest &req, const std::map<std::string, std::string> &p) {
+        const long long userId = std::atoll(p.at("user_id").c_str());
+        if (m_tokens) {
+            m_tokens->revokeUserTokens(userId);
+        }
+        m_db->addOperationLog(req.userId, "KICK_USER", "user", userId, "admin kick offline");
+        HttpResponse response;
+        response.body = ApiResponse::success();
+        return response;
+    });
     router->add("GET", "/admin/online-users", [this](const HttpRequest &, const std::map<std::string, std::string> &) {
         std::vector<User> users = m_db->listUsers();
         std::set<long long> online = m_tokens ? m_tokens->onlineUserIds() : std::set<long long>();
@@ -435,6 +467,28 @@ void AdminModule::registerRoutes(Router *router)
     });
 }
 
+
+HttpResponse AdminModule::updateUserStatus(const HttpRequest &request, long long userId, int status, const std::string &action)
+{
+    HttpResponse response;
+    User user;
+    if (!m_db->findUserById(userId, &user)) {
+        response.body = ApiResponse::error(20001, "user not found");
+        return response;
+    }
+    if (user.username == "admin" && status != 1) {
+        response.body = ApiResponse::error(20007, "admin user cannot be disabled or blacklisted");
+        return response;
+    }
+    user.status = status;
+    m_db->updateUser(user);
+    if (status != 1 && m_tokens) {
+        m_tokens->revokeUserTokens(userId);
+    }
+    m_db->addOperationLog(request.userId, action, "user", userId, user.username);
+    response.body = ApiResponse::success(userToJson(user));
+    return response;
+}
 void OpsModule::registerRoutes(Router *router)
 {
     router->add("GET", "/ops/health", [](const HttpRequest &, const std::map<std::string, std::string> &) {

@@ -4,6 +4,7 @@
 #include "in_memory_database.h"
 #include "router.h"
 #include "token_manager.h"
+#include <string>
 
 class FileModule
 {
@@ -44,6 +45,7 @@ public:
     AdminModule(InMemoryDatabase *db, TokenManager *tokens);
     void registerRoutes(Router *router);
 private:
+    HttpResponse updateUserStatus(const HttpRequest &request, long long userId, int status, const std::string &action);
     InMemoryDatabase *m_db;
     TokenManager *m_tokens;
 };

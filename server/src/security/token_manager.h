@@ -26,6 +26,7 @@ public:
     std::string issueRefreshToken(long long userId);
     bool verifyAccessToken(const std::string &token, long long *userId) const;
     void revoke(const std::string &token);
+    void revokeUserTokens(long long userId);
     void markOnline(long long userId);
     void markOffline(long long userId);
     bool isOnline(long long userId) const;

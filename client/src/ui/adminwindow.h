@@ -7,6 +7,7 @@
 
 class AdminService;
 class QTextEdit;
+class QLineEdit;
 
 class AdminWindow : public QDialog
 {
@@ -16,15 +17,22 @@ public:
     explicit AdminWindow(AdminService *adminService, QWidget *parent = 0);
 
 private slots:
+    void loadUsers();
     void loadOnlineUsers();
     void loadActiveMeetings();
     void loadSystemStatus();
     void loadOperationLogs();
+    void blacklistUser();
+    void unblacklistUser();
+    void disableUser();
+    void enableUser();
+    void kickUser();
     void onRawJsonLoaded(const ApiError &error, const QJsonObject &data);
 
 private:
     AdminService *m_adminService;
     QTextEdit *m_output;
+    QLineEdit *m_userIdEdit;
     QString m_currentTitle;
 };
 

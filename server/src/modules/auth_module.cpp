@@ -60,6 +60,18 @@ HttpResponse AuthModule::login(const HttpRequest &request)
         return response;
     }
 
+    if (user.status == 2) {
+        response.body = ApiResponse::error(20004, "user is blacklisted");
+        return response;
+    }
+    if (user.status == 0) {
+        response.body = ApiResponse::error(20005, "user is disabled");
+        return response;
+    }
+    if (m_tokens->isOnline(user.id)) {
+        response.body = ApiResponse::error(20006, "user already logged in");
+        return response;
+    }
     m_tokens->markOnline(user.id);
     const std::string access = m_tokens->issueAccessToken(user.id);
     const std::string refresh = m_tokens->issueRefreshToken(user.id);

@@ -97,6 +97,25 @@ void TokenManager::revoke(const std::string &token)
     m_tokens.erase(token);
 }
 
+void TokenManager::revokeUserTokens(long long userId)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+#ifdef USE_REDIS
+    if (m_redisEnabled) {
+        redisReply *reply = static_cast<redisReply *>(redisCommand(m_redis, "SREM meeting:online_users %lld", userId));
+        if (reply) freeReplyObject(reply);
+    }
+#endif
+    for (std::map<std::string, TokenRecord>::iterator it = m_tokens.begin(); it != m_tokens.end();) {
+        if (it->second.userId == userId) {
+            m_tokens.erase(it++);
+        } else {
+            ++it;
+        }
+    }
+    m_onlineUsers.erase(userId);
+}
+
 void TokenManager::markOnline(long long userId)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
