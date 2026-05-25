@@ -40,6 +40,52 @@ QString zh(const char *hex)
 {
     return QString::fromUtf8(QByteArray::fromHex(hex));
 }
+
+QString meetingWindowStyle()
+{
+    return QStringLiteral(
+        "QMainWindow{background:#eef2f7;}"
+        "QWidget#meetingRoot{background:#eef2f7;}"
+        "QWidget#sideBar{background:#162033;border-right:1px solid #0f172a;}"
+        "QLabel#brandTitle{color:#ffffff;font-family:'Microsoft YaHei','SimHei','Segoe UI';font-size:19px;font-weight:700;}"
+        "QLabel#brandSubTitle{color:#9fb0c9;font-family:'Microsoft YaHei','SimHei','Segoe UI';font-size:12px;}"
+        "QPushButton#navButton{background:transparent;color:#cbd5e1;border:0;text-align:left;padding:10px 14px;border-radius:6px;font-size:14px;}"
+        "QPushButton#navButton:hover{background:#22304a;color:#ffffff;}"
+        "QPushButton#navButtonChecked{background:#2563eb;color:#ffffff;border:0;text-align:left;padding:10px 14px;border-radius:6px;font-size:14px;font-weight:600;}"
+        "QWidget#topBar{background:#ffffff;border-bottom:1px solid #d8dee8;}"
+        "QLabel#meetingTitle{color:#111827;font-size:18px;font-weight:700;}"
+        "QLabel#meetingMeta{color:#64748b;font-size:12px;}"
+        "QWidget#videoPanel,QWidget#remotePanel,QWidget#sharePanel,QWidget#rightPanel{background:#ffffff;border:1px solid #d8dee8;border-radius:8px;}"
+        "QLabel#sectionTitle{color:#111827;font-size:14px;font-weight:700;}"
+        "QLabel#sectionMeta{color:#64748b;font-size:12px;}"
+        "QCameraViewfinder{background:#111827;border:0;border-radius:6px;}"
+        "QTabWidget::pane{border:0;background:#ffffff;}"
+        "QTabBar::tab{background:#eef2f7;color:#475569;padding:9px 12px;border-top-left-radius:6px;border-top-right-radius:6px;margin-right:2px;}"
+        "QTabBar::tab:selected{background:#2563eb;color:#ffffff;}"
+        "QListWidget,QTextEdit,QLineEdit{background:#f8fafc;border:1px solid #d8dee8;border-radius:6px;padding:6px;color:#111827;}"
+        "QPushButton{background:#ffffff;color:#1f2937;border:1px solid #cbd5e1;border-radius:6px;padding:8px 12px;}"
+        "QPushButton:hover{background:#f1f5f9;}"
+        "QPushButton:disabled{color:#94a3b8;background:#f8fafc;}"
+        "QPushButton#primaryButton{background:#2563eb;color:#ffffff;border:1px solid #2563eb;font-weight:600;}"
+        "QPushButton#dangerButton{background:#dc2626;color:#ffffff;border:1px solid #dc2626;font-weight:600;}"
+        "QPushButton#mediaButton{background:#1f2937;color:#ffffff;border:1px solid #1f2937;font-weight:600;}"
+        "QSplitter::handle{background:#eef2f7;}");
+}
+
+QPushButton *navButton(const QString &text, QWidget *parent, bool checked = false)
+{
+    QPushButton *button = new QPushButton(text, parent);
+    button->setObjectName(checked ? QStringLiteral("navButtonChecked") : QStringLiteral("navButton"));
+    button->setMinimumHeight(38);
+    return button;
+}
+
+QLabel *sectionTitle(const QString &text, QWidget *parent)
+{
+    QLabel *label = new QLabel(text, parent);
+    label->setObjectName(QStringLiteral("sectionTitle"));
+    return label;
+}
 }
 
 MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
@@ -71,6 +117,13 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
       m_audioButton(0),
       m_videoButton(0),
       m_screenShareButton(0),
+      m_navMeetingCenterButton(0),
+      m_navCollaborationButton(0),
+      m_navMemberButton(0),
+      m_navFileButton(0),
+      m_navMinutesButton(0),
+      m_navSettingsButton(0),
+      m_workbenchTabs(0),
       m_memberList(0),
       m_waitingList(0),
       m_chatView(0),
@@ -89,55 +142,163 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
       m_screenShareLabel(0),
       m_monitorTimer(0)
 {
-    setWindowTitle(QStringLiteral("VisionCloud Meet - Meeting"));
-    resize(1100, 720);
+    setWindowTitle(QStringLiteral("VisionCloud Meet"));
+    resize(1320, 820);
+    setMinimumSize(1180, 720);
+    setStyleSheet(meetingWindowStyle());
 
     QWidget *central = new QWidget(this);
-    QVBoxLayout *root = new QVBoxLayout(central);
+    central->setObjectName(QStringLiteral("meetingRoot"));
+    QHBoxLayout *root = new QHBoxLayout(central);
+    root->setContentsMargins(0, 0, 0, 0);
+    root->setSpacing(0);
 
-    m_titleLabel = new QLabel(QStringLiteral("%1  %2%3")
-                                  .arg(m_joinResult.meeting.summary.title,
-                                       zh("e4bc9ae8aeaee58fb7efbc9a"),
-                                       m_joinResult.meeting.summary.meetingNo),
-                              this);
-    root->addWidget(m_titleLabel);
+    QWidget *sideBar = new QWidget(this);
+    sideBar->setObjectName(QStringLiteral("sideBar"));
+    sideBar->setFixedWidth(176);
+    QVBoxLayout *sideLayout = new QVBoxLayout(sideBar);
+    sideLayout->setContentsMargins(18, 20, 18, 18);
+    sideLayout->setSpacing(10);
+    QLabel *brandTitle = new QLabel(zh("e8a786e4ba91e4bc9a"), this);
+    brandTitle->setObjectName(QStringLiteral("brandTitle"));
+    brandTitle->setWordWrap(false);
+    brandTitle->setMinimumWidth(140);
+    QLabel *brandSubTitle = new QLabel(zh("e4bc81e4b89ae58d8fe4bd9ce4bc9ae8aeae"), this);
+    brandSubTitle->setObjectName(QStringLiteral("brandSubTitle"));
+    sideLayout->addWidget(brandTitle);
+    sideLayout->addWidget(brandSubTitle);
+    sideLayout->addSpacing(16);
+    m_navMeetingCenterButton = navButton(zh("e4bc9ae8aeaee4b8ade5bf83"), this, true);
+    m_navCollaborationButton = navButton(zh("e58d8fe4bd9ce99da2e69dbf"), this);
+    m_navMemberButton = navButton(zh("e68890e59198e7aea1e68ea7"), this);
+    m_navFileButton = navButton(zh("e8b584e69699e5be85e58a9e"), this);
+    m_navMinutesButton = navButton(zh("e4bc9ae8aeaee7baaae8a681"), this);
+    sideLayout->addWidget(m_navMeetingCenterButton);
+    sideLayout->addWidget(m_navCollaborationButton);
+    sideLayout->addWidget(m_navMemberButton);
+    sideLayout->addWidget(m_navFileButton);
+    sideLayout->addWidget(m_navMinutesButton);
+    sideLayout->addStretch();
+    m_navSettingsButton = navButton(zh("e7b3bbe7bb9fe8aebee7bdae"), this);
+    sideLayout->addWidget(m_navSettingsButton);
+    root->addWidget(sideBar);
+
+    QWidget *workspace = new QWidget(this);
+    QVBoxLayout *workspaceLayout = new QVBoxLayout(workspace);
+    workspaceLayout->setContentsMargins(18, 16, 18, 16);
+    workspaceLayout->setSpacing(14);
+
+    QWidget *topBar = new QWidget(this);
+    topBar->setObjectName(QStringLiteral("topBar"));
+    QHBoxLayout *topLayout = new QHBoxLayout(topBar);
+    topLayout->setContentsMargins(16, 10, 16, 10);
+    QVBoxLayout *titleBlock = new QVBoxLayout;
+    titleBlock->setSpacing(2);
+    m_titleLabel = new QLabel(m_joinResult.meeting.summary.title, this);
+    m_titleLabel->setObjectName(QStringLiteral("meetingTitle"));
+    QLabel *meetingMetaLabel = new QLabel(QStringLiteral("%1%2    %3    %4")
+                                              .arg(zh("e4bc9ae8aeaee58fb7efbc9a"),
+                                                   m_joinResult.meeting.summary.meetingNo,
+                                                   zh("e8bf9be8a18ce4b8ad"),
+                                                   zh("e7bd91e7bb9ce8b4a8e9878fefbc9ae889afe5a5bd")),
+                                          this);
+    meetingMetaLabel->setObjectName(QStringLiteral("meetingMeta"));
+    titleBlock->addWidget(m_titleLabel);
+    titleBlock->addWidget(meetingMetaLabel);
+    topLayout->addLayout(titleBlock);
+    topLayout->addStretch();
+    QLabel *roleLabel = new QLabel(QStringLiteral("%1: %2")
+                                       .arg(zh("e4b8bbe68c81e4baba"),
+                                            m_joinResult.selfMember.role),
+                                   this);
+    roleLabel->setObjectName(QStringLiteral("meetingMeta"));
+    topLayout->addWidget(roleLabel);
+    workspaceLayout->addWidget(topBar);
 
     QSplitter *splitter = new QSplitter(this);
-    QWidget *left = new QWidget(this);
-    QVBoxLayout *leftLayout = new QVBoxLayout(left);
+    QSplitter *videoSplitter = new QSplitter(Qt::Horizontal, this);
+    QWidget *videoArea = new QWidget(this);
+    QVBoxLayout *videoAreaLayout = new QVBoxLayout(videoArea);
+    videoAreaLayout->setContentsMargins(0, 0, 0, 0);
+    videoAreaLayout->setSpacing(12);
+    QWidget *mainVideoColumn = new QWidget(this);
+    QVBoxLayout *mainVideoLayout = new QVBoxLayout(mainVideoColumn);
+    mainVideoLayout->setContentsMargins(0, 0, 0, 0);
+    mainVideoLayout->setSpacing(12);
+    QWidget *sideVideoColumn = new QWidget(this);
+    QVBoxLayout *sideVideoLayout = new QVBoxLayout(sideVideoColumn);
+    sideVideoLayout->setContentsMargins(0, 0, 0, 0);
+    sideVideoLayout->setSpacing(12);
 
+    QWidget *videoPanel = new QWidget(this);
+    videoPanel->setObjectName(QStringLiteral("videoPanel"));
+    QVBoxLayout *videoPanelLayout = new QVBoxLayout(videoPanel);
+    videoPanelLayout->setContentsMargins(8, 8, 8, 8);
+    videoPanelLayout->setSpacing(6);
+    videoPanelLayout->addWidget(sectionTitle(zh("e69cace59cb0e8a786e9a291"), this));
     m_videoViewfinder = new QCameraViewfinder(this);
-    m_videoViewfinder->setMinimumSize(600, 360);
-    m_videoViewfinder->setStyleSheet(QStringLiteral("background:#20242a;border-radius:4px;"));
-    leftLayout->addWidget(m_videoViewfinder);
+    m_videoViewfinder->setMinimumSize(720, 520);
+    m_videoViewfinder->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_videoViewfinder->setAspectRatioMode(Qt::IgnoreAspectRatio);
+    videoPanelLayout->addWidget(m_videoViewfinder, 1);
+    mainVideoLayout->addWidget(videoPanel, 1);
 
+    QWidget *remotePanel = new QWidget(this);
+    remotePanel->setObjectName(QStringLiteral("remotePanel"));
+    QVBoxLayout *remotePanelLayout = new QVBoxLayout(remotePanel);
+    remotePanelLayout->setContentsMargins(12, 12, 12, 12);
+    remotePanelLayout->setSpacing(8);
+    remotePanelLayout->addWidget(sectionTitle(zh("e8bf9ce7abafe8a786e9a291e5aeabe6a0bc"), this));
     m_remoteVideoGridWidget = new QWidget(this);
-    m_remoteVideoGridWidget->setMinimumSize(360, 210);
-    m_remoteVideoGridWidget->setStyleSheet(QStringLiteral("background:#0b1120;border-radius:4px;"));
+    m_remoteVideoGridWidget->setMinimumSize(320, 190);
+    m_remoteVideoGridWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    m_remoteVideoGridWidget->setStyleSheet(QStringLiteral("background:#0b1120;border-radius:6px;"));
     m_remoteVideoGrid = new QGridLayout(m_remoteVideoGridWidget);
-    m_remoteVideoGrid->setContentsMargins(6, 6, 6, 6);
-    m_remoteVideoGrid->setSpacing(6);
+    m_remoteVideoGrid->setContentsMargins(8, 8, 8, 8);
+    m_remoteVideoGrid->setSpacing(8);
     QLabel *emptyRemoteVideoLabel = ensureRemoteVideoTile(0);
     emptyRemoteVideoLabel->setText(zh("e8bf9ce7a88be8a786e9a291e7ad89e5be85e4b8ad"));
-    leftLayout->addWidget(m_remoteVideoGridWidget);
+    remotePanelLayout->addWidget(m_remoteVideoGridWidget, 1);
+    sideVideoLayout->addWidget(remotePanel, 1);
 
+    QWidget *sharePanel = new QWidget(this);
+    sharePanel->setObjectName(QStringLiteral("sharePanel"));
+    QVBoxLayout *sharePanelLayout = new QVBoxLayout(sharePanel);
+    sharePanelLayout->setContentsMargins(12, 12, 12, 12);
+    sharePanelLayout->setSpacing(8);
+    sharePanelLayout->addWidget(sectionTitle(zh("e5b18fe5b995e585b1e4baab"), this));
     m_screenShareLabel = new QLabel(zh("e5b18fe5b995e585b1e4baabe7ad89e5be85e4b8ad"), this);
-    m_screenShareLabel->setMinimumSize(360, 200);
+    m_screenShareLabel->setMinimumSize(320, 190);
+    m_screenShareLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     m_screenShareLabel->setAlignment(Qt::AlignCenter);
-    m_screenShareLabel->setStyleSheet(QStringLiteral("background:#0f172a;color:#d1d5db;border-radius:4px;"));
-    leftLayout->addWidget(m_screenShareLabel);
+    m_screenShareLabel->setStyleSheet(QStringLiteral("background:#0f172a;color:#d1d5db;border-radius:6px;"));
+    sharePanelLayout->addWidget(m_screenShareLabel, 1);
+    sideVideoLayout->addWidget(sharePanel, 1);
+
+    videoSplitter->addWidget(mainVideoColumn);
+    videoSplitter->addWidget(sideVideoColumn);
+    videoSplitter->setStretchFactor(0, 3);
+    videoSplitter->setStretchFactor(1, 1);
+    videoSplitter->setSizes(QList<int>() << 820 << 360);
+    videoAreaLayout->addWidget(videoSplitter, 1);
 
     m_mediaStatusLabel = new QLabel(zh("e5aa92e4bd93e78ab6e68081efbc9ae5889de5a78be58c96e4b8ad"), this);
-    leftLayout->addWidget(m_mediaStatusLabel);
+    m_mediaStatusLabel->setObjectName(QStringLiteral("sectionMeta"));
+    videoAreaLayout->addWidget(m_mediaStatusLabel);
 
     QHBoxLayout *controls = new QHBoxLayout;
+    controls->setSpacing(8);
     m_audioButton = new QPushButton(this);
     m_videoButton = new QPushButton(this);
     m_screenShareButton = new QPushButton(this);
+    m_audioButton->setObjectName(QStringLiteral("mediaButton"));
+    m_videoButton->setObjectName(QStringLiteral("mediaButton"));
+    m_screenShareButton->setObjectName(QStringLiteral("mediaButton"));
     updateMediaButtons();
     QPushButton *muteAllButton = new QPushButton(zh("e585a8e59198e99d99e99fb3"), this);
     QPushButton *lockButton = new QPushButton(zh("e99481e5ae9ae4bc9ae8aeae"), this);
     QPushButton *endButton = new QPushButton(zh("e7bb93e69d9fe4bc9ae8aeae"), this);
+    endButton->setObjectName(QStringLiteral("dangerButton"));
     controls->addWidget(m_audioButton);
     controls->addWidget(m_videoButton);
     controls->addWidget(m_screenShareButton);
@@ -145,13 +306,21 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     controls->addWidget(lockButton);
     controls->addStretch();
     controls->addWidget(endButton);
-    leftLayout->addLayout(controls);
+    videoAreaLayout->addLayout(controls);
 
-    QTabWidget *tabs = new QTabWidget(this);
+    QWidget *rightPanel = new QWidget(this);
+    rightPanel->setObjectName(QStringLiteral("rightPanel"));
+    QVBoxLayout *rightLayout = new QVBoxLayout(rightPanel);
+    rightLayout->setContentsMargins(12, 12, 12, 12);
+    rightLayout->setSpacing(10);
+    rightLayout->addWidget(sectionTitle(zh("e58d8fe4bd9ce5b7a5e4bd9ce58fb0"), this));
+
+    m_workbenchTabs = new QTabWidget(this);
     QWidget *memberTab = new QWidget(this);
     QVBoxLayout *memberLayout = new QVBoxLayout(memberTab);
     m_memberList = new QListWidget(this);
     QPushButton *refreshMembersButton = new QPushButton(zh("e588b7e696b0e68890e59198"), this);
+    refreshMembersButton->setObjectName(QStringLiteral("primaryButton"));
     memberLayout->addWidget(m_memberList);
     memberLayout->addWidget(refreshMembersButton);
     memberLayout->addWidget(new QLabel(zh("e7ad89e58099e5aea4"), this));
@@ -159,6 +328,7 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     QPushButton *refreshWaitingButton = new QPushButton(zh("e588b7e696b0e7ad89e58099e5aea4"), this);
     QPushButton *approveWaitingButton = new QPushButton(zh("e689b9e58786e585a5e4bc9a"), this);
     QPushButton *rejectWaitingButton = new QPushButton(zh("e68b92e7bb9de585a5e4bc9a"), this);
+    approveWaitingButton->setObjectName(QStringLiteral("primaryButton"));
     refreshWaitingButton->setEnabled(isHostLike());
     approveWaitingButton->setEnabled(isHostLike());
     rejectWaitingButton->setEnabled(isHostLike());
@@ -166,7 +336,7 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     memberLayout->addWidget(refreshWaitingButton);
     memberLayout->addWidget(approveWaitingButton);
     memberLayout->addWidget(rejectWaitingButton);
-    tabs->addTab(memberTab, zh("e68890e59198"));
+    m_workbenchTabs->addTab(memberTab, zh("e68890e59198"));
 
     QWidget *chatTab = new QWidget(this);
     QVBoxLayout *chatLayout = new QVBoxLayout(chatTab);
@@ -174,12 +344,13 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     m_chatView->setReadOnly(true);
     m_chatEdit = new QLineEdit(this);
     QPushButton *sendButton = new QPushButton(zh("e58f91e98081"), this);
+    sendButton->setObjectName(QStringLiteral("primaryButton"));
     QHBoxLayout *chatInput = new QHBoxLayout;
     chatInput->addWidget(m_chatEdit);
     chatInput->addWidget(sendButton);
     chatLayout->addWidget(m_chatView);
     chatLayout->addLayout(chatInput);
-    tabs->addTab(chatTab, zh("e8818ae5a4a9"));
+    m_workbenchTabs->addTab(chatTab, zh("e8818ae5a4a9"));
 
     QWidget *minutesTab = new QWidget(this);
     QVBoxLayout *minutesLayout = new QVBoxLayout(minutesTab);
@@ -187,13 +358,14 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     m_conclusionEdit = new QTextEdit(this);
     QPushButton *saveMinutesButton = new QPushButton(zh("e4bf9de5ad98e7baaae8a681"), this);
     QPushButton *exportMinutesButton = new QPushButton(zh("e5afbce587bae7baaae8a681"), this);
+    saveMinutesButton->setObjectName(QStringLiteral("primaryButton"));
     minutesLayout->addWidget(new QLabel(zh("e4bc9ae8aeaee69198e8a681"), this));
     minutesLayout->addWidget(m_minutesEdit);
     minutesLayout->addWidget(new QLabel(zh("e4bc9ae8aeaee7bb93e8aeba"), this));
     minutesLayout->addWidget(m_conclusionEdit);
     minutesLayout->addWidget(saveMinutesButton);
     minutesLayout->addWidget(exportMinutesButton);
-    tabs->addTab(minutesTab, zh("e7baaae8a681"));
+    m_workbenchTabs->addTab(minutesTab, zh("e7baaae8a681"));
 
     QWidget *moreTab = new QWidget(this);
     QVBoxLayout *moreLayout = new QVBoxLayout(moreTab);
@@ -204,6 +376,7 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     QPushButton *refreshFilesButton = new QPushButton(zh("e588b7e696b0"), this);
     QPushButton *uploadFileButton = new QPushButton(zh("e4b88ae4bca0e69687e4bbb6"), this);
     QPushButton *downloadFileButton = new QPushButton(zh("e4b88be8bdbde69687e4bbb6"), this);
+    uploadFileButton->setObjectName(QStringLiteral("primaryButton"));
     fileButtons->addWidget(refreshFilesButton);
     fileButtons->addWidget(uploadFileButton);
     fileButtons->addWidget(downloadFileButton);
@@ -220,6 +393,7 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     QPushButton *refreshVotesButton = new QPushButton(zh("e588b7e696b0"), this);
     QPushButton *createVoteButton = new QPushButton(zh("e5889be5bbbae68a95e7a5a8"), this);
     QPushButton *submitVoteButton = new QPushButton(zh("e68f90e4baa4e7acace4b880e9a1b9"), this);
+    createVoteButton->setObjectName(QStringLiteral("primaryButton"));
     voteButtons->addWidget(refreshVotesButton);
     voteButtons->addWidget(createVoteButton);
     voteButtons->addWidget(submitVoteButton);
@@ -235,24 +409,33 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
     QHBoxLayout *todoButtons = new QHBoxLayout;
     QPushButton *refreshTodosButton = new QPushButton(zh("e588b7e696b0"), this);
     QPushButton *createTodoButton = new QPushButton(zh("e5889be5bbbae5be85e58a9e"), this);
+    createTodoButton->setObjectName(QStringLiteral("primaryButton"));
     todoButtons->addWidget(refreshTodosButton);
     todoButtons->addWidget(createTodoButton);
     moreLayout->addWidget(m_todoList);
     moreLayout->addWidget(m_todoTitleEdit);
     moreLayout->addLayout(todoButtons);
-    tabs->addTab(moreTab, zh("e58d8fe4bd9c"));
+    m_workbenchTabs->addTab(moreTab, zh("e58d8fe4bd9c"));
 
-    splitter->addWidget(left);
-    splitter->addWidget(tabs);
+    rightLayout->addWidget(m_workbenchTabs, 1);
+    splitter->addWidget(videoArea);
+    splitter->addWidget(rightPanel);
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 1);
-    root->addWidget(splitter);
+    workspaceLayout->addWidget(splitter, 1);
+    root->addWidget(workspace, 1);
     setCentralWidget(central);
 
     muteAllButton->setEnabled(isHostLike());
     lockButton->setEnabled(isHostLike());
     endButton->setEnabled(isHostLike());
 
+    connect(m_navMeetingCenterButton, SIGNAL(clicked()), this, SLOT(showMeetingCenter()));
+    connect(m_navCollaborationButton, SIGNAL(clicked()), this, SLOT(showCollaborationPanel()));
+    connect(m_navMemberButton, SIGNAL(clicked()), this, SLOT(showMemberPanel()));
+    connect(m_navFileButton, SIGNAL(clicked()), this, SLOT(showFilePanel()));
+    connect(m_navMinutesButton, SIGNAL(clicked()), this, SLOT(showMinutesPanel()));
+    connect(m_navSettingsButton, SIGNAL(clicked()), this, SLOT(showSystemSettings()));
     connect(refreshMembersButton, SIGNAL(clicked()), this, SLOT(refreshMembers()));
     connect(refreshWaitingButton, SIGNAL(clicked()), this, SLOT(refreshWaitingRoom()));
     connect(approveWaitingButton, SIGNAL(clicked()), this, SLOT(approveSelectedWaitingMember()));
@@ -308,7 +491,7 @@ MeetingWindow::MeetingWindow(const JoinMeetingResult &joinResult,
         appendChatLine(zh("5be7b3bbe7bb9f5d20e4bfa1e4bba4e9809ae98193e5b7b2e8bf9ee68ea5"));
     });
 
-    m_mediaClient->connectToMediaServer(m_joinResult.mediaServer,
+    m_mediaClient->connectToMediaServer(normalizedMediaEndpoint(),
                                         m_joinResult.meeting.summary.id,
                                         m_session->user().id);
 
@@ -368,6 +551,22 @@ void MeetingWindow::updateMediaButtons()
                                          : zh("e5b18fe5b995e585b1e4baab"));
     }
 }
+
+MediaServerEndpoint MeetingWindow::normalizedMediaEndpoint() const
+{
+    MediaServerEndpoint endpoint = m_joinResult.mediaServer;
+    const QString host = endpoint.host.trimmed().toLower();
+    if (host.isEmpty() ||
+        host == QStringLiteral("127.0.0.1") ||
+        host == QStringLiteral("localhost") ||
+        host == QStringLiteral("0.0.0.0")) {
+        if (!m_joinResult.signalingServer.host.trimmed().isEmpty()) {
+            endpoint.host = m_joinResult.signalingServer.host.trimmed();
+        }
+    }
+    return endpoint;
+}
+
 void MeetingWindow::refreshMembers()
 {
     m_memberService->listMembers(m_joinResult.meeting.summary.id);
@@ -692,6 +891,120 @@ void MeetingWindow::appendChatLine(const QString &line)
     m_chatView->append(line);
 }
 
+void MeetingWindow::setActiveNavButton(QPushButton *button)
+{
+    QList<QPushButton *> buttons;
+    buttons << m_navMeetingCenterButton
+            << m_navCollaborationButton
+            << m_navMemberButton
+            << m_navFileButton
+            << m_navMinutesButton
+            << m_navSettingsButton;
+    for (int i = 0; i < buttons.size(); ++i) {
+        QPushButton *nav = buttons.at(i);
+        if (!nav) {
+            continue;
+        }
+        nav->setObjectName(nav == button ? QStringLiteral("navButtonChecked") : QStringLiteral("navButton"));
+        nav->style()->unpolish(nav);
+        nav->style()->polish(nav);
+    }
+}
+
+void MeetingWindow::showMeetingCenter()
+{
+    setActiveNavButton(m_navMeetingCenterButton);
+    if (m_workbenchTabs) {
+        m_workbenchTabs->setCurrentIndex(0);
+    }
+    refreshMembers();
+    refreshWaitingRoom();
+    appendChatLine(zh("5be7b3bbe7bb9f5d20e5b7b2e58887e68da2e588b0e4bc9ae8aeaee4b8ade5bf83"));
+}
+
+void MeetingWindow::showCollaborationPanel()
+{
+    setActiveNavButton(m_navCollaborationButton);
+    if (m_workbenchTabs) {
+        m_workbenchTabs->setCurrentIndex(1);
+    }
+    if (m_chatEdit) {
+        m_chatEdit->setFocus();
+    }
+}
+
+void MeetingWindow::showMemberPanel()
+{
+    setActiveNavButton(m_navMemberButton);
+    if (m_workbenchTabs) {
+        m_workbenchTabs->setCurrentIndex(0);
+    }
+    refreshMembers();
+    refreshWaitingRoom();
+    if (m_memberList) {
+        m_memberList->setFocus();
+    }
+}
+
+void MeetingWindow::showFilePanel()
+{
+    setActiveNavButton(m_navFileButton);
+    if (m_workbenchTabs) {
+        m_workbenchTabs->setCurrentIndex(3);
+    }
+    refreshFiles();
+    refreshVotes();
+    refreshTodos();
+    if (m_fileList) {
+        m_fileList->setFocus();
+    }
+}
+
+void MeetingWindow::showVoteTodoPanel()
+{
+    setActiveNavButton(m_navFileButton);
+    if (m_workbenchTabs) {
+        m_workbenchTabs->setCurrentIndex(3);
+    }
+    refreshVotes();
+    refreshTodos();
+    if (m_voteTitleEdit) {
+        m_voteTitleEdit->setFocus();
+    }
+}
+
+void MeetingWindow::showMinutesPanel()
+{
+    setActiveNavButton(m_navMinutesButton);
+    if (m_workbenchTabs) {
+        m_workbenchTabs->setCurrentIndex(2);
+    }
+    if (m_minutesEdit) {
+        m_minutesEdit->setFocus();
+    }
+}
+
+void MeetingWindow::showSystemSettings()
+{
+    setActiveNavButton(m_navSettingsButton);
+    const MediaServerEndpoint mediaEndpoint = normalizedMediaEndpoint();
+    const QString text = QStringLiteral("%1\n%2%3\n%4%5\n%6%7:%8\n%9%10:%11\n%12%13")
+                             .arg(m_joinResult.meeting.summary.title,
+                                  zh("e4bc9ae8aeaee58fb7efbc9a"),
+                                  m_joinResult.meeting.summary.meetingNo,
+                                  zh("e794a8e688b7efbc9a"),
+                                  m_session->user().nickname,
+                                  zh("e4bfa1e4bba4e69c8de58aa1efbc9a"),
+                                  m_joinResult.signalingServer.host)
+                             .arg(m_joinResult.signalingServer.port)
+                             .arg(zh("e5aa92e4bd93e69c8de58aa1efbc9a"),
+                                  mediaEndpoint.host)
+                             .arg(mediaEndpoint.port)
+                             .arg(zh("e8a792e889b2efbc9a"),
+                                  m_joinResult.selfMember.role);
+    QMessageBox::information(this, zh("e7b3bbe7bb9fe8aebee7bdae"), text);
+}
+
 void MeetingWindow::refreshFiles()
 {
     m_fileService->listFiles(m_joinResult.meeting.summary.id);
@@ -773,7 +1086,7 @@ void MeetingWindow::createVote()
     if (title.isEmpty()) {
         title = zh("e68a95e7a5a8");
     }
-    QStringList options = m_voteOptionsEdit->text().split(';', QString::SkipEmptyParts);
+    QStringList options = m_voteOptionsEdit->text().split(';', Qt::SkipEmptyParts);
     if (options.size() < 2) {
         options.clear();
         options << QStringLiteral("Agree") << QStringLiteral("Disagree");

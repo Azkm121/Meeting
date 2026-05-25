@@ -26,6 +26,7 @@ class QCameraViewfinder;
 class QImage;
 class QResizeEvent;
 class QWidget;
+class QTabWidget;
 
 class MeetingWindow : public QMainWindow
 {
@@ -84,10 +85,19 @@ private slots:
     void onMediaStatus(const QString &message);
     void onRemoteVideoFrame(qint64 userId, const QImage &image, bool screenShare);
     void sendHeartbeatAndQuality();
+    void showMeetingCenter();
+    void showCollaborationPanel();
+    void showMemberPanel();
+    void showFilePanel();
+    void showVoteTodoPanel();
+    void showMinutesPanel();
+    void showSystemSettings();
 
 private:
     void appendChatLine(const QString &line);
     void updateMediaButtons();
+    void setActiveNavButton(QPushButton *button);
+    MediaServerEndpoint normalizedMediaEndpoint() const;
     void reviewSelectedWaitingMember(bool approved);
     QLabel *ensureRemoteVideoTile(qint64 userId);
     void refreshRemoteVideoGrid();
@@ -112,6 +122,13 @@ private:
     QPushButton *m_audioButton;
     QPushButton *m_videoButton;
     QPushButton *m_screenShareButton;
+    QPushButton *m_navMeetingCenterButton;
+    QPushButton *m_navCollaborationButton;
+    QPushButton *m_navMemberButton;
+    QPushButton *m_navFileButton;
+    QPushButton *m_navMinutesButton;
+    QPushButton *m_navSettingsButton;
+    QTabWidget *m_workbenchTabs;
     QListWidget *m_memberList;
     QListWidget *m_waitingList;
     QTextEdit *m_chatView;
