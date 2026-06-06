@@ -4,6 +4,7 @@
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QTextEdit>
 #include <QVBoxLayout>
@@ -19,7 +20,8 @@ QString zhAdmin(const char *hex)
 AdminWindow::AdminWindow(AdminService *adminService, QWidget *parent)
     : QDialog(parent),
       m_adminService(adminService),
-      m_output(new QTextEdit(this))
+      m_output(new QTextEdit(this)),
+      m_userIdEdit(new QLineEdit(this))
 {
     setWindowTitle(zhAdmin("e7aea1e79086e59198e99da2e69dbf"));
     resize(720, 520);
@@ -105,32 +107,57 @@ static qint64 selectedAdminUserId(QLineEdit *edit)
     return edit ? edit->text().trimmed().toLongLong() : 0;
 }
 
+bool ensureSelectedAdminUserId(QLineEdit *edit, QWidget *parent)
+{
+    if (selectedAdminUserId(edit) > 0) {
+        return true;
+    }
+    QMessageBox::warning(parent, zhAdmin("e68f90e7a4ba"),
+                         zhAdmin("e8afb7e58588e8be93e585a5e69c89e69588e794a8e688b74944"));
+    return false;
+}
+
 void AdminWindow::blacklistUser()
 {
+    if (!ensureSelectedAdminUserId(m_userIdEdit, this)) {
+        return;
+    }
     m_currentTitle = zhAdmin("e68b89e9bb91");
     m_adminService->blacklistUser(selectedAdminUserId(m_userIdEdit));
 }
 
 void AdminWindow::unblacklistUser()
 {
+    if (!ensureSelectedAdminUserId(m_userIdEdit, this)) {
+        return;
+    }
     m_currentTitle = zhAdmin("e8a7a3e999a4e9bb91e5908d");
     m_adminService->unblacklistUser(selectedAdminUserId(m_userIdEdit));
 }
 
 void AdminWindow::disableUser()
 {
+    if (!ensureSelectedAdminUserId(m_userIdEdit, this)) {
+        return;
+    }
     m_currentTitle = zhAdmin("e7a681e794a8");
     m_adminService->disableUser(selectedAdminUserId(m_userIdEdit));
 }
 
 void AdminWindow::enableUser()
 {
+    if (!ensureSelectedAdminUserId(m_userIdEdit, this)) {
+        return;
+    }
     m_currentTitle = zhAdmin("e590afe794a8");
     m_adminService->enableUser(selectedAdminUserId(m_userIdEdit));
 }
 
 void AdminWindow::kickUser()
 {
+    if (!ensureSelectedAdminUserId(m_userIdEdit, this)) {
+        return;
+    }
     m_currentTitle = zhAdmin("e8b8a2e4b88be7babf");
     m_adminService->kickUser(selectedAdminUserId(m_userIdEdit));
 }

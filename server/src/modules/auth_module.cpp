@@ -5,8 +5,13 @@
 #include "serializers.h"
 
 AuthModule::AuthModule(InMemoryDatabase *db, PasswordHasher *hasher, TokenManager *tokens)
-    : m_db(db), m_hasher(hasher), m_tokens(tokens)
+    : m_db(db), m_hasher(hasher), m_tokens(tokens), m_allowDuplicateLogin(false)
 {
+}
+
+void AuthModule::setAllowDuplicateLogin(bool allowed)
+{
+    m_allowDuplicateLogin = allowed;
 }
 
 void AuthModule::registerRoutes(Router *router)
@@ -68,7 +73,7 @@ HttpResponse AuthModule::login(const HttpRequest &request)
         response.body = ApiResponse::error(20005, "user is disabled");
         return response;
     }
-    if (m_tokens->isOnline(user.id)) {
+    if (!m_allowDuplicateLogin && m_tokens->isOnline(user.id)) {
         response.body = ApiResponse::error(20006, "user already logged in");
         return response;
     }

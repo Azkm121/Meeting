@@ -11,6 +11,7 @@ class AuthModule
 public:
     AuthModule(InMemoryDatabase *db, PasswordHasher *hasher, TokenManager *tokens);
     void registerRoutes(Router *router);
+    void setAllowDuplicateLogin(bool allowed);
 
 private:
     HttpResponse registerUser(const HttpRequest &request);
@@ -22,6 +23,7 @@ private:
     InMemoryDatabase *m_db;
     PasswordHasher *m_hasher;
     TokenManager *m_tokens;
+    bool m_allowDuplicateLogin;
 };
 
 #endif

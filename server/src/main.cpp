@@ -100,6 +100,7 @@ int main()
     Router router;
 
     AuthModule auth(&database, &passwordHasher, &tokenManager);
+    auth.setAllowDuplicateLogin(configInt(config, "allow_duplicate_login", 0) == 1);
     UserModule user(&database, &passwordHasher);
     MeetingModule meeting(&database, &passwordHasher);
     MemberModule member(&database);

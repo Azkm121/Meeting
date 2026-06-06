@@ -20,6 +20,13 @@ class QUdpSocket;
 class QVideoFrame;
 class QVideoProbe;
 
+#ifdef USE_FFMPEG
+class FFmpegVideoEncoder;
+class FFmpegVideoDecoder;
+class FFmpegOpusEncoder;
+class FFmpegOpusDecoder;
+#endif
+
 class MediaClient : public QObject
 {
     Q_OBJECT
@@ -65,6 +72,7 @@ private:
     void sendMediaStatePacket();
     void sendAudioPacket(const QByteArray &pcm);
     void sendVideoPacket(const QByteArray &jpeg);
+    void sendEncodedVideoPacket(const QByteArray &encoded, const QString &codec, int width, int height);
     void sendImagePacket(const QByteArray &jpeg, const QString &type, int width, int height);
     void handleAudioFrame(const QJsonObject &packet);
     void handleVideoFrame(const QJsonObject &packet, bool screenShare);
@@ -103,6 +111,15 @@ private:
     qint64 m_lastVideoStatusMs;
     qint64 m_lastRemoteVideoStatusMs;
     QMap<QString, VideoFrameAssembly> m_videoAssemblies;
+#ifdef USE_FFMPEG
+    FFmpegVideoEncoder *m_videoEncoder;
+    FFmpegVideoDecoder *m_h264Decoder;
+    FFmpegVideoDecoder *m_h265Decoder;
+    FFmpegOpusEncoder *m_opusEncoder;
+    FFmpegOpusDecoder *m_opusDecoder;
+    bool m_ffmpegVideoReady;
+    bool m_opusReady;
+#endif
 };
 
 #endif

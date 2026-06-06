@@ -17,3 +17,5 @@ client/Makefile.Debug
 client/Makefile.Release
 client/.qmake.stash
 server/src/**/*.o
+aqtinstall.log
+runtime/

@@ -1,5 +1,9 @@
 #include "mediaclient.h"
 
+#ifdef USE_FFMPEG
+#include "ffmpegcodec.h"
+#endif
+
 #include <QAudioDeviceInfo>
 #include <QAudioFormat>
 #include <QAudioInput>
@@ -14,6 +18,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPixmap>
+#include <QtGlobal>
 #include <QScreen>
 #include <QGuiApplication>
 #include <QTimer>
@@ -80,12 +85,32 @@ MediaClient::MediaClient(QObject *parent)
       m_lastVideoSentMs(0),
       m_lastVideoStatusMs(0),
       m_lastRemoteVideoStatusMs(0)
+#ifdef USE_FFMPEG
+      ,
+      m_videoEncoder(new FFmpegVideoEncoder),
+      m_h264Decoder(new FFmpegVideoDecoder),
+      m_h265Decoder(new FFmpegVideoDecoder),
+      m_opusEncoder(new FFmpegOpusEncoder),
+      m_opusDecoder(new FFmpegOpusDecoder),
+      m_ffmpegVideoReady(false),
+      m_opusReady(false)
+#endif
 {
     m_keepAliveTimer->setInterval(3000);
     connect(m_keepAliveTimer, SIGNAL(timeout()), this, SLOT(sendKeepAlive()));
     m_screenShareTimer->setInterval(500);
     connect(m_screenShareTimer, SIGNAL(timeout()), this, SLOT(captureAndSendScreen()));
     connect(m_udpSocket, SIGNAL(readyRead()), this, SLOT(readPendingDatagrams()));
+#ifdef USE_FFMPEG
+    m_ffmpegVideoReady = m_videoEncoder->openH264(320, 180, 5, 350000) && m_h264Decoder->openH264();
+    if (!m_ffmpegVideoReady) {
+        emit statusMessage(zh("46466d706567204832363420e5889de5a78be58c96e5a4b1e8b4a5efbc8ce5b086e4bdbfe794a84a504547"));
+    }
+    m_opusReady = m_opusEncoder->open(16000, 1, 24000) && m_opusDecoder->open(16000, 1);
+    if (!m_opusReady) {
+        emit statusMessage(zh("4f70757320e5889de5a78be58c96e5a4b1e8b4a5efbc8ce5b086e4bdbfe794a850434d"));
+    }
+#endif
 }
 
 void MediaClient::connectToMediaServer(const MediaServerEndpoint &endpoint, qint64 meetingId, qint64 userId)
@@ -307,8 +332,20 @@ void MediaClient::startCamera()
         m_videoEnabled = false;
         return;
     }
+    QStringList cameraNames;
+    for (int i = 0; i < cameras.size(); ++i) {
+        cameraNames.append(QStringLiteral("%1=%2").arg(i).arg(cameras.at(i).description()));
+    }
+    emit statusMessage(QStringLiteral("摄像头列表：%1").arg(cameraNames.join(QStringLiteral("; "))));
 
-    m_camera = new QCamera(cameras.first(), this);
+    bool cameraIndexOk = false;
+    int cameraIndex = qEnvironmentVariableIntValue("MEETING_CAMERA_INDEX", &cameraIndexOk);
+    if (!cameraIndexOk || cameraIndex < 0 || cameraIndex >= cameras.size()) {
+        cameraIndex = 0;
+    }
+    emit statusMessage(QStringLiteral("摄像头设备：%1 - %2").arg(cameraIndex).arg(cameras.at(cameraIndex).description()));
+
+    m_camera = new QCamera(cameras.at(cameraIndex), this);
     m_camera->setViewfinder(m_viewfinder);
     m_videoProbe = new QVideoProbe(this);
     if (m_videoProbe->setSource(m_camera)) {
@@ -360,15 +397,27 @@ void MediaClient::sendAudioPacket(const QByteArray &pcm)
         return;
     }
 
+    QByteArray payload = pcm;
+    QString codec = QStringLiteral("pcm_s16le");
+#ifdef USE_FFMPEG
+    if (m_opusReady) {
+        const QByteArray opus = m_opusEncoder->encodePcmS16le(pcm);
+        if (!opus.isEmpty()) {
+            payload = opus;
+            codec = QStringLiteral("opus");
+        }
+    }
+#endif
+
     QJsonObject packet;
     packet.insert("type", QStringLiteral("audio_frame"));
     packet.insert("meeting_id", QString::number(m_meetingId));
     packet.insert("user_id", QString::number(m_userId));
     packet.insert("seq", static_cast<int>(++m_audioSequence));
-    packet.insert("codec", QStringLiteral("pcm_s16le"));
+    packet.insert("codec", codec);
     packet.insert("sample_rate", m_audioFormat.sampleRate());
     packet.insert("channels", m_audioFormat.channelCount());
-    packet.insert("payload", QString::fromLatin1(pcm.toBase64()));
+    packet.insert("payload", QString::fromLatin1(payload.toBase64()));
 
     const QByteArray bytes = QJsonDocument(packet).toJson(QJsonDocument::Compact);
     m_udpSocket->writeDatagram(bytes, m_mediaAddress, static_cast<quint16>(m_endpoint.port));
@@ -400,6 +449,32 @@ void MediaClient::sendImagePacket(const QByteArray &jpeg, const QString &type, i
         packet.insert("chunk_index", i);
         packet.insert("chunk_count", chunkCount);
         packet.insert("codec", QStringLiteral("jpeg"));
+        packet.insert("width", width);
+        packet.insert("height", height);
+        packet.insert("payload", QString::fromLatin1(chunk.toBase64()));
+        const QByteArray bytes = QJsonDocument(packet).toJson(QJsonDocument::Compact);
+        m_udpSocket->writeDatagram(bytes, m_mediaAddress, static_cast<quint16>(m_endpoint.port));
+    }
+}
+
+void MediaClient::sendEncodedVideoPacket(const QByteArray &encoded, const QString &codec, int width, int height)
+{
+    if (!m_connected || !m_videoEnabled || encoded.isEmpty() || m_mediaAddress.isNull()) {
+        return;
+    }
+    const int chunkBytes = 900;
+    const int chunkCount = (encoded.size() + chunkBytes - 1) / chunkBytes;
+    const int frameId = static_cast<int>(++m_videoSequence);
+    for (int i = 0; i < chunkCount; ++i) {
+        const QByteArray chunk = encoded.mid(i * chunkBytes, chunkBytes);
+        QJsonObject packet;
+        packet.insert("type", QStringLiteral("video_frame"));
+        packet.insert("meeting_id", QString::number(m_meetingId));
+        packet.insert("user_id", QString::number(m_userId));
+        packet.insert("seq", frameId);
+        packet.insert("chunk_index", i);
+        packet.insert("chunk_count", chunkCount);
+        packet.insert("codec", codec);
         packet.insert("width", width);
         packet.insert("height", height);
         packet.insert("payload", QString::fromLatin1(chunk.toBase64()));
@@ -481,7 +556,22 @@ void MediaClient::onVideoFrameProbed(const QVideoFrame &frame)
     if (image.isNull()) {
         return;
     }
-    image = image.convertToFormat(QImage::Format_RGB888).scaled(320, 180, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    image = image.convertToFormat(QImage::Format_RGB888)
+                .scaled(320, 180, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                .mirrored(false, true);
+#ifdef USE_FFMPEG
+    if (m_ffmpegVideoReady) {
+        const QByteArray h264 = m_videoEncoder->encode(image);
+        if (!h264.isEmpty()) {
+            sendEncodedVideoPacket(h264, QStringLiteral("h264"), image.width(), image.height());
+            if (now - m_lastVideoStatusMs > 3000) {
+                m_lastVideoStatusMs = now;
+                emit statusMessage(zh("48323634e8a786e9a291e5b7b2e58f91e98081efbc9a253120e5ad97e88a82").arg(h264.size()));
+            }
+            return;
+        }
+    }
+#endif
     QByteArray jpeg;
     QBuffer buffer(&jpeg);
     buffer.open(QIODevice::WriteOnly);
@@ -534,7 +624,12 @@ void MediaClient::handleAudioFrame(const QJsonObject &packet)
     if (!m_audioOutputDevice) {
         return;
     }
-    const QByteArray pcm = QByteArray::fromBase64(packet.value("payload").toString().toLatin1());
+    QByteArray pcm = QByteArray::fromBase64(packet.value("payload").toString().toLatin1());
+#ifdef USE_FFMPEG
+    if (packet.value("codec").toString() == QStringLiteral("opus") && m_opusReady) {
+        pcm = m_opusDecoder->decodeToPcmS16le(pcm);
+    }
+#endif
     if (!pcm.isEmpty()) {
         m_audioOutputDevice->write(pcm);
     }
@@ -589,7 +684,19 @@ void MediaClient::handleVideoFrame(const QJsonObject &packet, bool screenShare)
     m_videoAssemblies.remove(key);
 
     QImage image;
-    if (image.loadFromData(jpeg, "JPG")) {
+    const QString codec = packet.value("codec").toString(QStringLiteral("jpeg"));
+#ifdef USE_FFMPEG
+    if (codec == QStringLiteral("h264") && m_h264Decoder->isOpen()) {
+        image = m_h264Decoder->decode(jpeg);
+    } else if ((codec == QStringLiteral("h265") || codec == QStringLiteral("hevc")) && m_h265Decoder->isOpen()) {
+        image = m_h265Decoder->decode(jpeg);
+    } else
+#endif
+    if (codec == QStringLiteral("jpeg") || codec == QStringLiteral("jpg")) {
+        image.loadFromData(jpeg, "JPG");
+    }
+
+    if (!image.isNull()) {
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         if (!screenShare && now - m_lastRemoteVideoStatusMs > 3000) {
             m_lastRemoteVideoStatusMs = now;

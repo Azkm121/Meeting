@@ -2,7 +2,7 @@
 
 AppConfig::AppConfig(QObject *parent)
     : QObject(parent),
-      m_baseUrl(QStringLiteral("http://127.0.0.1:8080/api/v1"))
+      m_baseUrl(QStringLiteral("http://172.29.66.186:8080/api/v1"))
 {
 }
 

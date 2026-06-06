@@ -17,7 +17,7 @@ LoginWindow::LoginWindow(AuthService *authService, QWidget *parent)
     setWindowTitle(QStringLiteral("VisionCloud Meet - Login"));
     resize(420, 300);
 
-    m_serverEdit = new QLineEdit(QStringLiteral("http://127.0.0.1:8080/api/v1"), this);
+    m_serverEdit = new QLineEdit(QStringLiteral("http://172.29.66.186:8080/api/v1"), this);
     m_usernameEdit = new QLineEdit(this);
     m_passwordEdit = new QLineEdit(this);
     m_passwordEdit->setEchoMode(QLineEdit::Password);

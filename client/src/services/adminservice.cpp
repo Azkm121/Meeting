@@ -10,100 +10,63 @@ AdminService::AdminService(ApiHttpClient *client, QObject *parent)
 {
 }
 
-void AdminService::listUsers()
+static void handleAdminReply(AdminService *service, QNetworkReply *reply)
 {
-    QNetworkReply *reply = m_client->get("/admin/users");
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+    QObject::connect(reply, &QNetworkReply::finished, service, [service, reply]() {
         QJsonObject data;
         ApiError error;
         ApiHttpClient::parseResponse(reply, &data, &error);
-        emit rawJsonLoaded(error, data);
+        emit service->rawJsonLoaded(error, data);
         reply->deleteLater();
     });
 }
 
-static void postAdminUserAction(ApiHttpClient *client, QObject *receiver, const char *signal, qint64 userId, const QString &actionPath)
+void AdminService::listUsers()
 {
-    Q_UNUSED(signal);
-    QNetworkReply *reply = client->post(QStringLiteral("/admin/users/%1/%2").arg(userId).arg(actionPath));
-    QObject::connect(reply, &QNetworkReply::finished, receiver, [receiver, reply]() {
-        QJsonObject data;
-        ApiError error;
-        ApiHttpClient::parseResponse(reply, &data, &error);
-        QMetaObject::invokeMethod(receiver, "rawJsonLoaded", Qt::DirectConnection,
-                                  Q_ARG(ApiError, error), Q_ARG(QJsonObject, data));
-        reply->deleteLater();
-    });
+    handleAdminReply(this, m_client->get("/admin/users"));
 }
 
 void AdminService::listOnlineUsers()
 {
-    QNetworkReply *reply = m_client->get("/admin/online-users");
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        QJsonObject data;
-        ApiError error;
-        ApiHttpClient::parseResponse(reply, &data, &error);
-        emit rawJsonLoaded(error, data);
-        reply->deleteLater();
-    });
+    handleAdminReply(this, m_client->get("/admin/online-users"));
 }
 
 void AdminService::listActiveMeetings()
 {
-    QNetworkReply *reply = m_client->get("/admin/active-meetings");
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        QJsonObject data;
-        ApiError error;
-        ApiHttpClient::parseResponse(reply, &data, &error);
-        emit rawJsonLoaded(error, data);
-        reply->deleteLater();
-    });
+    handleAdminReply(this, m_client->get("/admin/active-meetings"));
 }
 
 void AdminService::listOperationLogs()
 {
-    QNetworkReply *reply = m_client->get("/admin/operation-logs");
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        QJsonObject data;
-        ApiError error;
-        ApiHttpClient::parseResponse(reply, &data, &error);
-        emit rawJsonLoaded(error, data);
-        reply->deleteLater();
-    });
+    handleAdminReply(this, m_client->get("/admin/operation-logs"));
 }
+
 void AdminService::getSystemStatus()
 {
-    QNetworkReply *reply = m_client->get("/admin/system-status");
-    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-        QJsonObject data;
-        ApiError error;
-        ApiHttpClient::parseResponse(reply, &data, &error);
-        emit rawJsonLoaded(error, data);
-        reply->deleteLater();
-    });
+    handleAdminReply(this, m_client->get("/admin/system-status"));
 }
 
 void AdminService::blacklistUser(qint64 userId)
 {
-    postAdminUserAction(m_client, this, SIGNAL(rawJsonLoaded(ApiError,QJsonObject)), userId, QStringLiteral("blacklist"));
+    handleAdminReply(this, m_client->post(QStringLiteral("/admin/users/%1/blacklist").arg(userId)));
 }
 
 void AdminService::unblacklistUser(qint64 userId)
 {
-    postAdminUserAction(m_client, this, SIGNAL(rawJsonLoaded(ApiError,QJsonObject)), userId, QStringLiteral("unblacklist"));
+    handleAdminReply(this, m_client->post(QStringLiteral("/admin/users/%1/unblacklist").arg(userId)));
 }
 
 void AdminService::disableUser(qint64 userId)
 {
-    postAdminUserAction(m_client, this, SIGNAL(rawJsonLoaded(ApiError,QJsonObject)), userId, QStringLiteral("disable"));
+    handleAdminReply(this, m_client->post(QStringLiteral("/admin/users/%1/disable").arg(userId)));
 }
 
 void AdminService::enableUser(qint64 userId)
 {
-    postAdminUserAction(m_client, this, SIGNAL(rawJsonLoaded(ApiError,QJsonObject)), userId, QStringLiteral("enable"));
+    handleAdminReply(this, m_client->post(QStringLiteral("/admin/users/%1/enable").arg(userId)));
 }
 
 void AdminService::kickUser(qint64 userId)
 {
-    postAdminUserAction(m_client, this, SIGNAL(rawJsonLoaded(ApiError,QJsonObject)), userId, QStringLiteral("kick"));
+    handleAdminReply(this, m_client->post(QStringLiteral("/admin/users/%1/kick").arg(userId)));
 }
