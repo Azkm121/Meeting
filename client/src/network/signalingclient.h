@@ -32,6 +32,7 @@ private slots:
     void onDisconnected();
     void onReadyRead();
     void sendHeartbeat();
+    void checkHeartbeatTimeout();
 
 private:
     void sendEvent(const QString &type, const QJsonObject &body);
@@ -40,9 +41,12 @@ private:
 private:
     QTcpSocket m_socket;
     QTimer m_heartbeatTimer;
+    QTimer m_heartbeatTimeoutTimer;
     QByteArray m_buffer;
     QString m_token;
+    qint64 m_lastHeartbeatAckMSecs;
     int m_seq;
+    bool m_disconnectedNotified;
 };
 
 #endif

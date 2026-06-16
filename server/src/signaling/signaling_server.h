@@ -18,13 +18,17 @@ public:
 private:
     void acceptLoop(int serverFd);
     void handleClient(int clientFd);
-    void joinRoom(int clientFd, long long meetingId);
-    void leaveRoom(int clientFd);
+    void joinRoom(int clientFd, long long meetingId, long long userId);
+    long long leaveRoom(int clientFd, long long *userId = 0);
     void broadcastToRoom(long long meetingId, const std::string &message, int exceptFd = -1);
     void removeClient(int clientFd);
+    bool sendAll(int fd, const std::string &message) const;
+    bool verifyToken(const std::string &token, long long *userId) const;
+    std::string extractStringField(const std::string &line, const std::string &field) const;
     long long extractMeetingId(const std::string &line) const;
     std::string extractType(const std::string &line) const;
     std::string makeEvent(const std::string &type, const std::string &body) const;
+    std::string makeErrorEvent(const std::string &message) const;
 
 private:
     int m_port;
@@ -33,6 +37,7 @@ private:
     std::mutex m_mutex;
     std::map<long long, std::set<int> > m_roomClients;
     std::map<int, long long> m_clientRooms;
+    std::map<int, long long> m_clientUsers;
 };
 
 #endif

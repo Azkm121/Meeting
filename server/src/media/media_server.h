@@ -17,9 +17,24 @@ public:
     void stop();
 
 private:
+    struct MediaPeer
+    {
+        sockaddr_in address;
+        std::string userId;
+        std::string streamType;
+        std::string ssrc;
+        long long lastSeenMs;
+    };
+
     void loop(int fd);
     std::string peerKey(const sockaddr_in &peer) const;
-    void rememberPeer(const std::string &meetingId, const sockaddr_in &peer);
+    long long nowMs() const;
+    void rememberPeer(const std::string &meetingId,
+                      const std::string &userId,
+                      const std::string &streamType,
+                      const std::string &ssrc,
+                      const sockaddr_in &peer);
+    void cleanupExpiredPeers(long long now);
     int forwardToMeetingPeers(int fd,
                                const std::string &meetingId,
                                const sockaddr_in &sender,
@@ -30,7 +45,7 @@ private:
     int m_port;
     std::atomic<bool> m_running;
     std::mutex m_mutex;
-    std::map<std::string, std::map<std::string, sockaddr_in> > m_meetingPeers;
+    std::map<std::string, std::map<std::string, MediaPeer> > m_meetingPeers;
 };
 
 #endif

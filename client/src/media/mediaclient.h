@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QAudioFormat>
 #include <QByteArray>
+#include <QCamera>
 #include <QHostAddress>
 #include <QImage>
 #include <QList>
@@ -33,6 +34,7 @@ class MediaClient : public QObject
 
 public:
     explicit MediaClient(QObject *parent = 0);
+    ~MediaClient();
 
     void connectToMediaServer(const MediaServerEndpoint &endpoint, qint64 meetingId, qint64 userId);
     void disconnectFromMediaServer();
@@ -61,6 +63,14 @@ private:
         qint64 updatedAtMs;
     };
 
+    quint32 makeSsrc(const QString &streamType) const;
+    qint64 rtpTimestamp() const;
+    void fillRtpFields(QJsonObject *packet,
+                       const QString &streamType,
+                       const QString &codec,
+                       quint32 sequence,
+                       qint64 timestamp,
+                       int payloadType) const;
     void startAudioInput();
     void stopAudioInput();
     void startAudioOutput();
@@ -81,6 +91,7 @@ private:
 private slots:
     void sendKeepAlive();
     void onAudioInputReady();
+    void onCameraError(QCamera::Error error);
     void onVideoFrameProbed(const QVideoFrame &frame);
     void captureAndSendScreen();
     void readPendingDatagrams();
@@ -111,6 +122,8 @@ private:
     qint64 m_lastVideoStatusMs;
     qint64 m_lastRemoteVideoStatusMs;
     QMap<QString, VideoFrameAssembly> m_videoAssemblies;
+    QMap<QString, quint32> m_lastRenderedVideoSeq;
+    QMap<qint64, quint32> m_lastPlayedAudioSeq;
 #ifdef USE_FFMPEG
     FFmpegVideoEncoder *m_videoEncoder;
     FFmpegVideoDecoder *m_h264Decoder;
